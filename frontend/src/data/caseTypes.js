@@ -140,26 +140,33 @@ export const CASE_TYPE_FIELDS = {
 
 // Jurisdiction fields (Step 2) - common for all case types
 export const JURISDICTION_FIELDS = {
+  state: { 
+    label: 'State', 
+    hint: 'Select your state', 
+    required: true,
+    datalist: 'state-list',
+    datalistOptions: [] // Will be populated from getStates()
+  },
+  district: { 
+    label: 'District', 
+    hint: 'Select your district', 
+    required: true,
+    datalist: 'district-list',
+    datalistOptions: [] // Will be populated from getDistrictsForState()
+  },
   court_name: { 
     label: 'Name of the Court', 
     hint: 'Pick from list or type', 
     required: true,
     datalist: 'court-list',
-    datalistOptions: [] // Will be populated from COURTS import
-  },
-  court_location: { 
-    label: 'Location / Place', 
-    hint: 'Pick from list or type', 
-    required: true,
-    datalist: 'location-list',
-    datalistOptions: [] // Will be populated from LOCATIONS import
+    datalistOptions: [] // Will be populated from getCourtsForDistrict()
   },
   police_station: { 
     label: 'Police Station', 
     hint: 'Pick from list or type (optional)', 
     required: false,
     datalist: 'police-station-list',
-    datalistOptions: [] // Will be populated from POLICE_STATIONS import
+    datalistOptions: [] // Will be populated from getPoliceStationsForDistrict()
   },
   sections_alleged: { 
     label: 'Statutes / Sections', 

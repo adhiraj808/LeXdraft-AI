@@ -17,6 +17,13 @@ import {
   ALL_POLICE_STATIONS,
   CASE_TYPE_STATUTES
 } from '../data/legalLists'
+import { 
+  STATE_DISTRICT_DATA, 
+  getStates, 
+  getDistrictsForState, 
+  getCourtsForDistrict, 
+  getPoliceStationsForDistrict 
+} from '../data/locationHierarchy'
 import { CASE_TYPES, CASE_TYPE_FIELDS, COMMON_FIELDS, JURISDICTION_FIELDS } from '../data/caseTypes'
 
 // --- Step Indicator Component ---
@@ -181,9 +188,10 @@ export default function NewCasePage() {
     // Case type
     case_type: '',
     
-    // Jurisdiction (common)
+    // Jurisdiction (common) - State → District → Court/Police Station
+    state: '',
+    district: '',
     court_name: '', 
-    court_location: '', 
     police_station: '',
     
     // Parties (common - labels change)
@@ -243,21 +251,31 @@ export default function NewCasePage() {
   // Party labels based on case type
   const partyLabels = caseTypeConfig?.partyLabels || { petitioner: 'Petitioner', respondent: 'Respondent' }
 
-  // --- Cascading dropdown state ---
-  const [filteredCourts, setFilteredCourts] = useState(ALL_COURTS)
-  const [filteredPoliceStations, setFilteredPoliceStations] = useState(ALL_POLICE_STATIONS)
+  // --- Cascading dropdown state (State → District → Court/Police Station) ---
+  const [filteredDistricts, setFilteredDistricts] = useState([])
+  const [filteredCourts, setFilteredCourts] = useState([])
+  const [filteredPoliceStations, setFilteredPoliceStations] = useState([])
   const [caseTypeStatutes, setCaseTypeStatutes] = useState([])
 
-  // Update filtered courts/police stations when location changes
+  // Update filtered districts when state changes
   useMemo(() => {
-    if (form.court_location) {
-      setFilteredCourts(getCourtsForLocation(form.court_location))
-      setFilteredPoliceStations(getPoliceStationsForLocation(form.court_location))
+    if (form.state) {
+      setFilteredDistricts(getDistrictsForState(form.state))
     } else {
-      setFilteredCourts(ALL_COURTS)
-      setFilteredPoliceStations(ALL_POLICE_STATIONS)
+      setFilteredDistricts([])
     }
-  }, [form.court_location])
+  }, [form.state])
+
+  // Update filtered courts/police stations when district changes
+  useMemo(() => {
+    if (form.state && form.district) {
+      setFilteredCourts(getCourtsForDistrict(form.state, form.district))
+      setFilteredPoliceStations(getPoliceStationsForDistrict(form.state, form.district))
+    } else {
+      setFilteredCourts([])
+      setFilteredPoliceStations([])
+    }
+  }, [form.state, form.district])
 
   // Update case-type specific statutes when case type changes
   useMemo(() => {
@@ -281,8 +299,9 @@ export default function NewCasePage() {
     }
 
     if (step === 2) {
+      if (!form.state) { newErrors.state = 'State is required'; hasError = true }
+      if (!form.district) { newErrors.district = 'District is required'; hasError = true }
       if (!form.court_name) { newErrors.court_name = 'Court name is required'; hasError = true }
-      if (!form.court_location) { newErrors.court_location = 'Location is required'; hasError = true }
       if (!form.police_station) { newErrors.police_station = 'Police station is required (nearest to the incident/court)'; hasError = true }
     }
 
@@ -381,7 +400,7 @@ export default function NewCasePage() {
 
       await casesAPI.submit({
         title: `${form.petitioner_name} vs ${form.respondent_name}`,
-        jurisdiction: form.court_location,
+        jurisdiction: form.state && form.district ? `${form.district}, ${form.state}` : form.state,
         petitioner_name: form.petitioner_name,
         respondent_name: form.respondent_name,
         incident_date: form.incident_date,
@@ -447,14 +466,20 @@ export default function NewCasePage() {
     <div className="form-step animate-fade-up">
       <div className="form-step-header">
         <h2>Court & Jurisdiction</h2>
-        <p>Select location first — courts & police stations will filter automatically</p>
+        <p>Select your state, then district, then courts and police stations will filter automatically</p>
       </div>
       <div className="form-grid-2">
         <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.court_location, datalistOptions: LOCATION_DATA.map(d => d.location) }}
-          value={form.court_location} 
-          onChange={handleChange('court_location')} 
-          error={errors.court_location} 
+          field={{ ...JURISDICTION_FIELDS.state, datalistOptions: getStates() }}
+          value={form.state} 
+          onChange={handleChange('state')} 
+          error={errors.state} 
+        />
+        <DynamicInput 
+          field={{ ...JURISDICTION_FIELDS.district, datalistOptions: filteredDistricts }}
+          value={form.district} 
+          onChange={handleChange('district')} 
+          error={errors.district} 
         />
         <DynamicInput 
           field={{ ...JURISDICTION_FIELDS.court_name, required: true, datalistOptions: filteredCourts }}
@@ -763,7 +788,8 @@ export default function NewCasePage() {
         </div>
         <div className="review-section">
           <h4>Jurisdiction</h4>
-          <p>{form.court_name}, {form.court_location}</p>
+          <p>{form.court_name}</p>
+          <p>{form.district}, {form.state}</p>
         </div>
         <div className="review-section">
           <h4>Parties</h4>
