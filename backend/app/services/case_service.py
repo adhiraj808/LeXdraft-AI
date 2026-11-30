@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
+from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
@@ -95,6 +96,53 @@ class CaseService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    # Legal relevance keywords for quick filtering
+    _LEGAL_KEYWORDS = {
+        # Case types
+        "case", "suit", "petition", "complaint", "fir", "lawsuit", "litigation",
+        "divorce", "custody", "maintenance", "alimony", "dowry", "marriage",
+        "cheque", "bounce", "fraud", "theft", "assault", "murder", "rape",
+        "contract", "breach", "agreement", "injunction", "specific performance",
+        "property", "land", "possession", "eviction", "tenant", "landlord",
+        "employment", "termination", "wages", "salary", "reinstatement",
+        "writ", "mandamus", "certiorari", "habeas corpus", "pil", "fundamental rights",
+        "consumer", "refund", "defective", "service deficiency",
+        "arbitration", "mediation", "settlement", "decree", "order", "judgment",
+        "bail", "anticipatory bail", "arrest", "police", "police station",
+        "section", "ipc", "crpc", "cpc", "act", "statute", "act",
+        "notice", "legal notice", "demand notice", "lawyer", "advocate",
+        "court", "tribunal", "forum", "commission", "authority",
+        "damages", "compensation", "relief", "remedy", "prayer",
+        "affidavit", "evidence", "witness", "document", "proof",
+        "plaintiff", "defendant", "petitioner", "respondent", "complainant",
+        "accused", "appellant", "respondent", "plaintiff", "defendant",
+    }
+
+    async def _is_legally_relevant(self, prompt: str) -> bool:
+        """Quick heuristic check if prompt appears to be a legal matter."""
+        if not prompt or len(prompt.strip()) < 10:
+            return False
+        
+        prompt_lower = prompt.lower()
+        
+        # Quick keyword check - at least 2 legal keywords
+        matches = sum(1 for kw in self._LEGAL_KEYWORDS if kw in prompt_lower)
+        if matches >= 2:
+            return True
+        
+        # Check for legal patterns (section numbers, court names, etc.)
+        import re
+        if re.search(r'\bsection\s+\d+', prompt_lower):
+            return True
+        if re.search(r'\b(court|tribunal|forum)\b', prompt_lower):
+            return True
+        if re.search(r'\b(vs|versus|vs\.)\b', prompt_lower):
+            return True
+        if re.search(r'\b(ipc|crpc|cpc|ipc|hmva|dv act|ni act)\b', prompt_lower):
+            return True
+        
+        return False
+
     async def create_case(self, payload: CaseSubmit, user: User) -> Case:
         """Create a new case record and cache the input in Redis."""
         case = Case(
@@ -136,6 +184,20 @@ class CaseService:
         Stores the raw prompt and the structured FactSheet for later use by
         the generator and validator.
         """
+        from app.nlp.extractor import extract_case_fields
+        from app.nlp.pipeline import NLPPipeline
+
+        # First, check if the prompt is legally relevant
+        if not await self._is_legally_relevant(prompt):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "This prompt doesn't appear to be related to a legal matter. "
+                    "Please describe a legal case, dispute, or legal issue you need help drafting. "
+                    "For example: 'Cheque bounce case', 'Divorce petition', 'Contract breach', etc."
+                )
+            )
+
         from app.nlp.extractor import extract_case_fields
         from app.nlp.pipeline import NLPPipeline
 
