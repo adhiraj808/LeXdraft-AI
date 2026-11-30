@@ -72,10 +72,43 @@ async def submit_case_prompt(
     current_user: User = Depends(get_current_user),
 ):
     service = CaseService(db)
+    
+    # First, check if the prompt is legally relevant
+    is_legal = await service._is_legally_relevant(payload.prompt)
+    
+    if not is_legal:
+        # Non-legal query: return a polite, helpful response (not an error)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "type": "non_legal",
+                "message": (
+                    "I can only help with legal matters such as drafting legal documents, "
+                    "understanding legal procedures, or answering legal questions. "
+                    "Your question about programming concepts is outside my scope. "
+                    "For programming help, I'd recommend checking documentation, tutorials, "
+                    "or programming-focused forums."
+                ),
+                "suggestions": [
+                    "Cheque bounce case under Section 138 NI Act",
+                    "Divorce petition on grounds of cruelty",
+                    "Contract breach and recovery of dues",
+                    "FIR quashing or anticipatory bail",
+                    "Property dispute or partition suit"
+                ],
+                "can_help_with": "Legal drafting, case analysis, document review, legal Q&A"
+            }
+        )
+    
+    # Legal prompt - proceed with case creation
+    service = CaseService(db)
     case = await service.create_case_from_prompt(payload.prompt, current_user)
-    # AI-chat flow is strict: never serve a template as an "AI draft".
+    
+    # Check if the extracted information is sufficient for a complete draft
+    missing_info = await _check_missing_info(case)
     job_id = await service.enqueue_processing(case.id, strict=True)
-    return {
+    
+    response = {
         "id": case.id,
         "title": case.title,
         "status": case.status,
@@ -83,6 +116,31 @@ async def submit_case_prompt(
         "job_id": job_id,
         "message": "Prompt received. AI is extracting details and generating your draft.",
     }
+    
+    # If information is vague/missing, add a note to the response
+    if missing_info:
+        response["missing_info"] = missing_info
+        response["message"] += " Some details are missing — the draft will have placeholders for missing information."
+    
+    return response
+
+
+async def _check_missing_info(case) -> list[str]:
+    """Check if the case has enough information for a complete draft."""
+    missing = []
+    if not case.petitioner_name:
+        missing.append("Petitioner/Complainant name")
+    if not case.respondent_name:
+        missing.append("Respondent/Accused name")
+    if not case.incident_date:
+        missing.append("Date of incident")
+    if not case.sections_alleged:
+        missing.append("Legal sections/statutes involved")
+    if not case.case_description or len(case.case_description.strip()) < 50:
+        missing.append("Detailed facts of the case")
+    if not case.relief_sought:
+        missing.append("Relief/remedy sought")
+    return missing
 
 
 @router.get("/", response_model=List[CaseListItem])
