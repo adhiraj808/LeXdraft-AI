@@ -96,9 +96,9 @@ class CaseService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    # Legal relevance keywords for quick filtering
+    # Legal relevance keywords for quick filtering (expanded for better coverage)
     _LEGAL_KEYWORDS = {
-        # Case types
+        # Case types & actions
         "case", "suit", "petition", "complaint", "fir", "lawsuit", "litigation",
         "divorce", "custody", "maintenance", "alimony", "dowry", "marriage",
         "cheque", "bounce", "fraud", "theft", "assault", "murder", "rape",
@@ -116,6 +116,21 @@ class CaseService:
         "affidavit", "evidence", "witness", "document", "proof",
         "plaintiff", "defendant", "petitioner", "respondent", "complainant",
         "accused", "appellant", "respondent", "plaintiff", "defendant",
+        # Additional keywords for better coverage
+        "filed", "against", "allegation", "fake", "false", "fake", "accusation",
+        "harassment", "violence", "abuse", "threat", "threatening",
+        "divorce", "separation", "annulment", "restitution", "conjugal",
+        "maintenance", "child support", "visitation", "guardianship",
+        "adoption", "inheritance", "will", "probate", "succession",
+        "partition", "title", "deed", "sale deed", "gift deed", "lease",
+        "rent", "eviction", "ejectment", "trespass", "nuisance",
+        "defamation", "libel", "slander", "privacy", "reputation",
+        "cheque", "bounce", "dishonour", "ni act", "138", "negotiable",
+        "contract", "breach", "specific performance", "damages",
+        "injunction", "stay", "interim", "temporary", "permanent",
+        "appeal", "revision", "review", "execution", "decree",
+        "warrant", "summons", "notice", "legal notice", "demand notice",
+        "advocate", "lawyer", "counsel", "victim", "accused", "accuser",
     }
 
     async def _is_legally_relevant(self, prompt: str) -> bool:
@@ -125,9 +140,9 @@ class CaseService:
         
         prompt_lower = prompt.lower()
         
-        # Quick keyword check - at least 2 legal keywords
+        # Quick keyword check - at least 1 legal keyword (lowered from 2 for better coverage)
         matches = sum(1 for kw in self._LEGAL_KEYWORDS if kw in prompt_lower)
-        if matches >= 2:
+        if matches >= 1:
             return True
         
         # Check for legal patterns (section numbers, court names, etc.)
@@ -138,7 +153,12 @@ class CaseService:
             return True
         if re.search(r'\b(vs|versus|vs\.)\b', prompt_lower):
             return True
-        if re.search(r'\b(ipc|crpc|cpc|ipc|hmva|dv act|ni act)\b', prompt_lower):
+        if re.search(r'\b(ipc|crpc|cpc|hmva|dv act|ni act)\b', prompt_lower):
+            return True
+        # Additional patterns for common legal phrases
+        if re.search(r'\b(filed|against|allegation|accused|accused|victim)\b', prompt_lower):
+            return True
+        if re.search(r'\b(domestic\s+violence|dv act|protection\s+order)\b', prompt_lower):
             return True
         
         return False
