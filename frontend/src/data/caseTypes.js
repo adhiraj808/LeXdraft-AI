@@ -156,17 +156,17 @@ export const JURISDICTION_FIELDS = {
   },
   court_name: { 
     label: 'Name of the Court', 
-    hint: 'Pick from list or type', 
+    hint: 'Select your court', 
     required: true,
-    datalist: 'court-list',
-    datalistOptions: [] // Will be populated from getCourtsForDistrict()
+    type: 'select',  // Proper dropdown that opens on click
+    options: [] // Will be populated from getCourtsForDistrict()
   },
   police_station: { 
     label: 'Police Station', 
-    hint: 'Pick from list or type (optional)', 
+    hint: 'Select your police station', 
     required: false,
-    datalist: 'police-station-list',
-    datalistOptions: [] // Will be populated from getPoliceStationsForDistrict()
+    type: 'select',  // Proper dropdown that opens on click
+    options: [] // Will be populated from getPoliceStationsForDistrict()
   },
   sections_alleged: { 
     label: 'Statutes / Sections', 

@@ -482,13 +482,13 @@ export default function NewCasePage() {
           error={errors.district} 
         />
         <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.court_name, required: true, datalistOptions: filteredCourts }}
+          field={{ ...JURISDICTION_FIELDS.court_name, required: true, options: filteredCourts }}
           value={form.court_name} 
           onChange={handleChange('court_name')} 
           error={errors.court_name} 
         />
         <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.police_station, required: true, datalistOptions: filteredPoliceStations }}
+          field={{ ...JURISDICTION_FIELDS.police_station, required: true, options: filteredPoliceStations }}
           value={form.police_station} 
           onChange={handleChange('police_station')} 
           error={errors.police_station} 
