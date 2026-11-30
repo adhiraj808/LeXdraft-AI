@@ -3,6 +3,408 @@
 
 export const LOCATION_DATA = [
   {
+    location: "Agra",
+    state: "Uttar Pradesh",
+    courts: [
+      "Agra District Court, Agra",
+    ],
+    policeStations: [
+      "Agra Central, Agra",
+      "Sadar, Agra",
+    ],
+  },
+  {
+    location: "Ahmedabad",
+    state: "Gujarat",
+    courts: [
+      "City Civil Court, Ahmedabad",
+      "Gujarat High Court, Ahmedabad",
+    ],
+    policeStations: [
+      "Navrangpura, Ahmedabad",
+      "Vastrapur, Ahmedabad",
+      "Satellite, Ahmedabad",
+      "Maninagar, Ahmedabad",
+    ],
+  },
+  {
+    location: "Amritsar",
+    state: "Punjab",
+    courts: [
+      "Amritsar District Court, Amritsar",
+    ],
+    policeStations: [
+      "Amritsar Central, Amritsar",
+      "Civil Lines, Amritsar",
+    ],
+  },
+  {
+    location: "Bengaluru",
+    state: "Karnataka",
+    courts: [
+      "City Civil Court, Bengaluru",
+      "Karnataka High Court, Bengaluru",
+    ],
+    policeStations: [
+      "Cubbon Park, Bengaluru",
+      "Whitefield, Bengaluru",
+      "Koramangala, Bengaluru",
+      "Jayanagar, Bengaluru",
+      "Electronic City, Bengaluru",
+    ],
+  },
+  {
+    location: "Bhopal",
+    state: "Madhya Pradesh",
+    courts: [
+      "Bhopal District Court, Bhopal",
+      "Madhya Pradesh High Court, Bhopal",
+    ],
+    policeStations: [
+      "Arera Hills, Bhopal",
+      "MP Nagar, Bhopal",
+      "Habibganj, Bhopal",
+    ],
+  },
+  {
+    location: "Bhubaneswar",
+    state: "Odisha",
+    courts: [
+      "Bhubaneswar District Court, Bhubaneswar",
+      "Orissa High Court, Cuttack",
+    ],
+    policeStations: [
+      "Saheed Nagar, Bhubaneswar",
+      "Nayapalli, Bhubaneswar",
+      "Khandagiri, Bhubaneswar",
+    ],
+  },
+  {
+    location: "Chandigarh",
+    state: "Chandigarh",
+    courts: [
+      "Chandigarh District Court, Chandigarh",
+      "Punjab & Haryana High Court, Chandigarh",
+    ],
+    policeStations: [
+      "Sector 17, Chandigarh",
+      "Sector 26, Chandigarh",
+      "Sector 34, Chandigarh",
+    ],
+  },
+  {
+    location: "Chennai",
+    state: "Tamil Nadu",
+    courts: [
+      "City Civil Court, Chennai",
+      "Chengalpattu District Court, Chennai",
+      "Madras High Court, Chennai",
+    ],
+    policeStations: [
+      "T. Nagar, Chennai",
+      "Anna Nagar, Chennai",
+      "Mylapore, Chennai",
+      "Adyar, Chennai",
+      "Egmore, Chennai",
+    ],
+  },
+  {
+    location: "Coimbatore",
+    state: "Tamil Nadu",
+    courts: [
+      "District Court, Coimbatore",
+    ],
+    policeStations: [
+      "Coimbatore Central, Coimbatore",
+      "Peelamedu, Coimbatore",
+      "R.S. Puram, Coimbatore",
+    ],
+  },
+  {
+    location: "Dehradun",
+    state: "Uttarakhand",
+    courts: [
+      "Dehradun District Court, Dehradun",
+    ],
+    policeStations: [
+      "Dehradun Central, Dehradun",
+      "Rajpur, Dehradun",
+    ],
+  },
+  {
+    location: "Faridabad",
+    state: "Haryana",
+    courts: [
+      "District Court, Faridabad",
+    ],
+    policeStations: [
+      "Sector 21, Faridabad",
+      "Ballabgarh, Faridabad",
+      "NIT, Faridabad",
+    ],
+  },
+  {
+    location: "Ghaziabad",
+    state: "Uttar Pradesh",
+    courts: [
+      "District Court, Ghaziabad",
+    ],
+    policeStations: [
+      "Kavi Nagar, Ghaziabad",
+      "Sahibabad, Ghaziabad",
+      "Indirapuram, Ghaziabad",
+    ],
+  },
+  {
+    location: "Guwahati",
+    state: "Assam",
+    courts: [
+      "Guwahati District Court, Guwahati",
+      "Gauhati High Court, Guwahati",
+    ],
+    policeStations: [
+      "Guwahati Central, Guwahati",
+      "Paltan Bazar, Guwahati",
+      "Dispur, Guwahati",
+    ],
+  },
+  {
+    location: "Gurugram",
+    state: "Haryana",
+    courts: [
+      "District Court, Gurugram",
+    ],
+    policeStations: [
+      "DLF Phase 1, Gurugram",
+      "Sector 14, Gurugram",
+      "Sadar, Gurugram",
+    ],
+  },
+  {
+    location: "Guwahati",
+    state: "Assam",
+    courts: [
+      "Guwahati District Court, Guwahati",
+      "Gauhati High Court, Guwahati",
+    ],
+    policeStations: [
+      "Guwahati Central, Guwahati",
+      "Paltan Bazar, Guwahati",
+      "Dispur, Guwahati",
+    ],
+  },
+  {
+    location: "Hyderabad",
+    state: "Telangana",
+    courts: [
+      "City Civil Court, Hyderabad",
+      "Ranga Reddy District Court, Hyderabad",
+      "Telangana High Court, Hyderabad",
+    ],
+    policeStations: [
+      "Banjara Hills, Hyderabad",
+      "Begumpet, Hyderabad",
+      "Jubilee Hills, Hyderabad",
+      "Gachibowli, Hyderabad",
+      "Secunderabad, Hyderabad",
+    ],
+  },
+  {
+    location: "Indore",
+    state: "Madhya Pradesh",
+    courts: [
+      "Indore District Court, Indore",
+    ],
+    policeStations: [
+      "Indore Central, Indore",
+      "Vijay Nagar, Indore",
+      "Palasia, Indore",
+    ],
+  },
+  {
+    location: "Jaipur",
+    state: "Rajasthan",
+    courts: [
+      "Jaipur District Court, Jaipur",
+      "Rajasthan High Court, Jaipur",
+    ],
+    policeStations: [
+      "Malviya Nagar, Jaipur",
+      "Vaishali Nagar, Jaipur",
+      "Mansarovar, Jaipur",
+      "Sanganer, Jaipur",
+    ],
+  },
+  {
+    location: "Jammu",
+    state: "Jammu & Kashmir",
+    courts: [
+      "Jammu District Court, Jammu",
+    ],
+    policeStations: [
+      "Jammu Central, Jammu",
+      "Gandhi Nagar, Jammu",
+    ],
+  },
+  {
+    location: "Jodhpur",
+    state: "Rajasthan",
+    courts: [
+      "District Court, Jodhpur",
+      "Rajasthan High Court, Jodhpur",
+    ],
+    policeStations: [
+      "Jodhpur Central, Jodhpur",
+      "Sardarpura, Jodhpur",
+      "Ratanada, Jodhpur",
+    ],
+  },
+  {
+    location: "Kanpur",
+    state: "Uttar Pradesh",
+    courts: [
+      "Kanpur District Court, Kanpur",
+    ],
+    policeStations: [
+      "Swaroop Nagar, Kanpur",
+      "Kidwai Nagar, Kanpur",
+      "Kakadeo, Kanpur",
+    ],
+  },
+  {
+    location: "Kochi",
+    state: "Kerala",
+    courts: [
+      "Ernakulam District Court, Kochi",
+      "Kerala High Court, Kochi",
+    ],
+    policeStations: [
+      "Marine Drive, Kochi",
+      "Kaloor, Kochi",
+      "Edappally, Kochi",
+    ],
+  },
+  {
+    location: "Kolkata",
+    state: "West Bengal",
+    courts: [
+      "City Civil Court, Kolkata",
+      "Alipore District Court, Kolkata",
+      "Barasat District Court, Kolkata",
+      "Calcutta High Court, Kolkata",
+    ],
+    policeStations: [
+      "Park Street, Kolkata",
+      "Ballygunge, Kolkata",
+      "Salt Lake, Kolkata",
+      "New Market, Kolkata",
+    ],
+  },
+  {
+    location: "Lucknow",
+    state: "Uttar Pradesh",
+    courts: [
+      "Lucknow District Court, Lucknow",
+      "Allahabad High Court (Lucknow Bench), Lucknow",
+    ],
+    policeStations: [
+      "Hazratganj, Lucknow",
+      "Gomti Nagar, Lucknow",
+      "Aliganj, Lucknow",
+      "Maharajganj, Lucknow",
+    ],
+  },
+  {
+    location: "Ludhiana",
+    state: "Punjab",
+    courts: [
+      "Ludhiana District Court, Ludhiana",
+    ],
+    policeStations: [
+      "Ludhiana Central, Ludhiana",
+      "Model Town, Ludhiana",
+    ],
+  },
+  {
+    location: "Madurai",
+    state: "Tamil Nadu",
+    courts: [
+      "District Court, Madurai",
+    ],
+    policeStations: [
+      "Madurai Central, Madurai",
+      "Tallakulam, Madurai",
+      "K.K. Nagar, Madurai",
+    ],
+  },
+  {
+    location: "Meerut",
+    state: "Uttar Pradesh",
+    courts: [
+      "Meerut District Court, Meerut",
+    ],
+    policeStations: [
+      "Meerut Central, Meerut",
+      "Sadar Bazar, Meerut",
+    ],
+  },
+  {
+    location: "Mumbai",
+    state: "Maharashtra",
+    courts: [
+      "City Civil & Sessions Court, Mumbai",
+      "Bandra District Court, Mumbai",
+      "Andheri District Court, Mumbai",
+      "Borivali District Court, Mumbai",
+      "Dadar District Court, Mumbai",
+    ],
+    policeStations: [
+      "Colaba, Mumbai",
+      "Andheri, Mumbai",
+      "Bandra, Mumbai",
+      "Juhu, Mumbai",
+      "Dadar, Mumbai",
+      "Worli, Mumbai",
+      "Powai, Mumbai",
+    ],
+  },
+  {
+    location: "Mysuru",
+    state: "Karnataka",
+    courts: [
+      "District Court, Mysuru",
+    ],
+    policeStations: [
+      "Mysuru Central, Mysuru",
+      "VV Mohalla, Mysuru",
+      "Nazarbad, Mysuru",
+    ],
+  },
+  {
+    location: "Nagpur",
+    state: "Maharashtra",
+    courts: [
+      "District Court, Nagpur",
+    ],
+    policeStations: [
+      "Sitabuldi, Nagpur",
+      "Dharampeth, Nagpur",
+      "Sadar, Nagpur",
+    ],
+  },
+  {
+    location: "Nashik",
+    state: "Maharashtra",
+    courts: [
+      "District Court, Nashik",
+    ],
+    policeStations: [
+      "Nashik Road, Nashik",
+      "Panchavati, Nashik",
+      "CIDCO, Nashik",
+    ],
+  },
+  {
     location: "New Delhi",
     state: "Delhi",
     courts: [
@@ -37,71 +439,16 @@ export const LOCATION_DATA = [
     ],
   },
   {
-    location: "Gurugram",
-    state: "Haryana",
+    location: "Patna",
+    state: "Bihar",
     courts: [
-      "District Court, Gurugram",
+      "Patna District Court, Patna",
+      "Patna High Court, Patna",
     ],
     policeStations: [
-      "DLF Phase 1, Gurugram",
-      "Sector 14, Gurugram",
-      "Sadar, Gurugram",
-    ],
-  },
-  {
-    location: "Ghaziabad",
-    state: "Uttar Pradesh",
-    courts: [
-      "District Court, Ghaziabad",
-    ],
-    policeStations: [
-      "Kavi Nagar, Ghaziabad",
-      "Sahibabad, Ghaziabad",
-      "Indirapuram, Ghaziabad",
-    ],
-  },
-  {
-    location: "Faridabad",
-    state: "Haryana",
-    courts: [
-      "District Court, Faridabad",
-    ],
-    policeStations: [
-      "Sector 21, Faridabad",
-      "Ballabgarh, Faridabad",
-      "NIT, Faridabad",
-    ],
-  },
-  {
-    location: "Mumbai",
-    state: "Maharashtra",
-    courts: [
-      "City Civil & Sessions Court, Mumbai",
-      "Bandra District Court, Mumbai",
-      "Andheri District Court, Mumbai",
-      "Borivali District Court, Mumbai",
-      "Dadar District Court, Mumbai",
-    ],
-    policeStations: [
-      "Colaba, Mumbai",
-      "Andheri, Mumbai",
-      "Bandra, Mumbai",
-      "Juhu, Mumbai",
-      "Dadar, Mumbai",
-      "Worli, Mumbai",
-      "Powai, Mumbai",
-    ],
-  },
-  {
-    location: "Thane",
-    state: "Maharashtra",
-    courts: [
-      "Thane District Court, Thane",
-    ],
-    policeStations: [
-      "Thane Nagar, Thane",
-      "Kasarvadavali, Thane",
-      "Mumbra, Thane",
+      "Boring Road, Patna",
+      "Kankarbagh, Patna",
+      "Gandhi Maidan, Patna",
     ],
   },
   {
@@ -119,408 +466,14 @@ export const LOCATION_DATA = [
     ],
   },
   {
-    location: "Nagpur",
-    state: "Maharashtra",
+    location: "Raipur",
+    state: "Chhattisgarh",
     courts: [
-      "District Court, Nagpur",
+      "Raipur District Court, Raipur",
     ],
     policeStations: [
-      "Sitabuldi, Nagpur",
-      "Dharampeth, Nagpur",
-      "Sadar, Nagpur",
-    ],
-  },
-  {
-    location: "Nashik",
-    state: "Maharashtra",
-    courts: [
-      "District Court, Nashik",
-    ],
-    policeStations: [
-      "Nashik Road, Nashik",
-      "Panchavati, Nashik",
-      "CIDCO, Nashik",
-    ],
-  },
-  {
-    location: "Chennai",
-    state: "Tamil Nadu",
-    courts: [
-      "City Civil Court, Chennai",
-      "Chengalpattu District Court, Chennai",
-      "Madras High Court, Chennai",
-    ],
-    policeStations: [
-      "T. Nagar, Chennai",
-      "Anna Nagar, Chennai",
-      "Mylapore, Chennai",
-      "Adyar, Chennai",
-      "Egmore, Chennai",
-    ],
-  },
-  {
-    location: "Coimbatore",
-    state: "Tamil Nadu",
-    courts: [
-      "District Court, Coimbatore",
-    ],
-    policeStations: [
-      "Coimbatore Central, Coimbatore",
-      "Peelamedu, Coimbatore",
-      "R.S. Puram, Coimbatore",
-    ],
-  },
-  {
-    location: "Madurai",
-    state: "Tamil Nadu",
-    courts: [
-      "District Court, Madurai",
-    ],
-    policeStations: [
-      "Madurai Central, Madurai",
-      "Tallakulam, Madurai",
-      "K.K. Nagar, Madurai",
-    ],
-  },
-  {
-    location: "Kolkata",
-    state: "West Bengal",
-    courts: [
-      "City Civil Court, Kolkata",
-      "Alipore District Court, Kolkata",
-      "Barasat District Court, Kolkata",
-      "Calcutta High Court, Kolkata",
-    ],
-    policeStations: [
-      "Park Street, Kolkata",
-      "Ballygunge, Kolkata",
-      "Salt Lake, Kolkata",
-      "New Market, Kolkata",
-    ],
-  },
-  {
-    location: "Bengaluru",
-    state: "Karnataka",
-    courts: [
-      "City Civil Court, Bengaluru",
-      "Karnataka High Court, Bengaluru",
-    ],
-    policeStations: [
-      "Cubbon Park, Bengaluru",
-      "Whitefield, Bengaluru",
-      "Koramangala, Bengaluru",
-      "Jayanagar, Bengaluru",
-      "Electronic City, Bengaluru",
-    ],
-  },
-  {
-    location: "Mysuru",
-    state: "Karnataka",
-    courts: [
-      "District Court, Mysuru",
-    ],
-    policeStations: [
-      "Mysuru Central, Mysuru",
-      "VV Mohalla, Mysuru",
-      "Nazarbad, Mysuru",
-    ],
-  },
-  {
-    location: "Hyderabad",
-    state: "Telangana",
-    courts: [
-      "City Civil Court, Hyderabad",
-      "Ranga Reddy District Court, Hyderabad",
-      "Telangana High Court, Hyderabad",
-    ],
-    policeStations: [
-      "Banjara Hills, Hyderabad",
-      "Begumpet, Hyderabad",
-      "Jubilee Hills, Hyderabad",
-      "Gachibowli, Hyderabad",
-      "Secunderabad, Hyderabad",
-    ],
-  },
-  {
-    location: "Ahmedabad",
-    state: "Gujarat",
-    courts: [
-      "City Civil Court, Ahmedabad",
-      "Gujarat High Court, Ahmedabad",
-    ],
-    policeStations: [
-      "Navrangpura, Ahmedabad",
-      "Vastrapur, Ahmedabad",
-      "Satellite, Ahmedabad",
-      "Maninagar, Ahmedabad",
-    ],
-  },
-  {
-    location: "Surat",
-    state: "Gujarat",
-    courts: [
-      "District Court, Surat",
-    ],
-    policeStations: [
-      "Athwa, Surat",
-      "Katargam, Surat",
-      "Varachha, Surat",
-    ],
-  },
-  {
-    location: "Vadodara",
-    state: "Gujarat",
-    courts: [
-      "District Court, Vadodara",
-    ],
-    policeStations: [
-      "Sayajigunj, Vadodara",
-      "Manjalpur, Vadodara",
-      "Gotri, Vadodara",
-    ],
-  },
-  {
-    location: "Jaipur",
-    state: "Rajasthan",
-    courts: [
-      "Jaipur District Court, Jaipur",
-      "Rajasthan High Court, Jaipur",
-    ],
-    policeStations: [
-      "Malviya Nagar, Jaipur",
-      "Vaishali Nagar, Jaipur",
-      "Mansarovar, Jaipur",
-      "Sanganer, Jaipur",
-    ],
-  },
-  {
-    location: "Jodhpur",
-    state: "Rajasthan",
-    courts: [
-      "District Court, Jodhpur",
-      "Rajasthan High Court, Jodhpur",
-    ],
-    policeStations: [
-      "Jodhpur Central, Jodhpur",
-      "Sardarpura, Jodhpur",
-      "Ratanada, Jodhpur",
-    ],
-  },
-  {
-    location: "Udaipur",
-    state: "Rajasthan",
-    courts: [
-      "District Court, Udaipur",
-    ],
-    policeStations: [
-      "Udaipur Central, Udaipur",
-      "Hiran Magri, Udaipur",
-    ],
-  },
-  {
-    location: "Lucknow",
-    state: "Uttar Pradesh",
-    courts: [
-      "Lucknow District Court, Lucknow",
-      "Allahabad High Court (Lucknow Bench), Lucknow",
-    ],
-    policeStations: [
-      "Hazratganj, Lucknow",
-      "Gomti Nagar, Lucknow",
-      "Aliganj, Lucknow",
-      "Maharajganj, Lucknow",
-    ],
-  },
-  {
-    location: "Kanpur",
-    state: "Uttar Pradesh",
-    courts: [
-      "Kanpur District Court, Kanpur",
-    ],
-    policeStations: [
-      "Swaroop Nagar, Kanpur",
-      "Kidwai Nagar, Kanpur",
-      "Kakadeo, Kanpur",
-    ],
-  },
-  {
-    location: "Agra",
-    state: "Uttar Pradesh",
-    courts: [
-      "Agra District Court, Agra",
-    ],
-    policeStations: [
-      "Agra Central, Agra",
-      "Sadar, Agra",
-    ],
-  },
-  {
-    location: "Varanasi",
-    state: "Uttar Pradesh",
-    courts: [
-      "Varanasi District Court, Varanasi",
-    ],
-    policeStations: [
-      "Varanasi Central, Varanasi",
-      "Sigra, Varanasi",
-      "Lanka, Varanasi",
-    ],
-  },
-  {
-    location: "Meerut",
-    state: "Uttar Pradesh",
-    courts: [
-      "Meerut District Court, Meerut",
-    ],
-    policeStations: [
-      "Meerut Central, Meerut",
-      "Sadar Bazar, Meerut",
-    ],
-  },
-  {
-    location: "Patna",
-    state: "Bihar",
-    courts: [
-      "Patna District Court, Patna",
-      "Patna High Court, Patna",
-    ],
-    policeStations: [
-      "Boring Road, Patna",
-      "Kankarbagh, Patna",
-      "Gandhi Maidan, Patna",
-    ],
-  },
-  {
-    location: "Bhopal",
-    state: "Madhya Pradesh",
-    courts: [
-      "Bhopal District Court, Bhopal",
-      "Madhya Pradesh High Court, Bhopal",
-    ],
-    policeStations: [
-      "Arera Hills, Bhopal",
-      "MP Nagar, Bhopal",
-      "Habibganj, Bhopal",
-    ],
-  },
-  {
-    location: "Indore",
-    state: "Madhya Pradesh",
-    courts: [
-      "Indore District Court, Indore",
-    ],
-    policeStations: [
-      "Indore Central, Indore",
-      "Vijay Nagar, Indore",
-      "Palasia, Indore",
-    ],
-  },
-  {
-    location: "Chandigarh",
-    state: "Chandigarh",
-    courts: [
-      "Chandigarh District Court, Chandigarh",
-      "Punjab & Haryana High Court, Chandigarh",
-    ],
-    policeStations: [
-      "Sector 17, Chandigarh",
-      "Sector 26, Chandigarh",
-      "Sector 34, Chandigarh",
-    ],
-  },
-  {
-    location: "Ludhiana",
-    state: "Punjab",
-    courts: [
-      "Ludhiana District Court, Ludhiana",
-    ],
-    policeStations: [
-      "Ludhiana Central, Ludhiana",
-      "Model Town, Ludhiana",
-    ],
-  },
-  {
-    location: "Amritsar",
-    state: "Punjab",
-    courts: [
-      "Amritsar District Court, Amritsar",
-    ],
-    policeStations: [
-      "Amritsar Central, Amritsar",
-      "Civil Lines, Amritsar",
-    ],
-  },
-  {
-    location: "Kochi",
-    state: "Kerala",
-    courts: [
-      "Ernakulam District Court, Kochi",
-      "Kerala High Court, Kochi",
-    ],
-    policeStations: [
-      "Marine Drive, Kochi",
-      "Kaloor, Kochi",
-      "Edappally, Kochi",
-    ],
-  },
-  {
-    location: "Thiruvananthapuram",
-    state: "Kerala",
-    courts: [
-      "District Court, Thiruvananthapuram",
-    ],
-    policeStations: [
-      "Thiruvananthapuram Central, Thiruvananthapuram",
-      "Kazhakootam, Thiruvananthapuram",
-    ],
-  },
-  {
-    location: "Bhubaneswar",
-    state: "Odisha",
-    courts: [
-      "Bhubaneswar District Court, Bhubaneswar",
-      "Orissa High Court, Cuttack",
-    ],
-    policeStations: [
-      "Saheed Nagar, Bhubaneswar",
-      "Nayapalli, Bhubaneswar",
-      "Khandagiri, Bhubaneswar",
-    ],
-  },
-  {
-    location: "Guwahati",
-    state: "Assam",
-    courts: [
-      "Guwahati District Court, Guwahati",
-      "Gauhati High Court, Guwahati",
-    ],
-    policeStations: [
-      "Guwahati Central, Guwahati",
-      "Paltan Bazar, Guwahati",
-      "Dispur, Guwahati",
-    ],
-  },
-  {
-    location: "Dehradun",
-    state: "Uttarakhand",
-    courts: [
-      "Dehradun District Court, Dehradun",
-    ],
-    policeStations: [
-      "Dehradun Central, Dehradun",
-      "Rajpur, Dehradun",
-    ],
-  },
-  {
-    location: "Shimla",
-    state: "Himachal Pradesh",
-    courts: [
-      "Shimla District Court, Shimla",
-      "Himachal Pradesh High Court, Shimla",
-    ],
-    policeStations: [
-      "Shimla Central, Shimla",
-      "New Shimla, Shimla",
+      "Raipur Central, Raipur",
+      "Civil Lines, Raipur",
     ],
   },
   {
@@ -536,36 +489,15 @@ export const LOCATION_DATA = [
     ],
   },
   {
-    location: "Raipur",
-    state: "Chhattisgarh",
+    location: "Shimla",
+    state: "Himachal Pradesh",
     courts: [
-      "Raipur District Court, Raipur",
+      "Shimla District Court, Shimla",
+      "Himachal Pradesh High Court, Shimla",
     ],
     policeStations: [
-      "Raipur Central, Raipur",
-      "Civil Lines, Raipur",
-    ],
-  },
-  {
-    location: "Visakhapatnam",
-    state: "Andhra Pradesh",
-    courts: [
-      "Visakhapatnam District Court, Visakhapatnam",
-    ],
-    policeStations: [
-      "Visakhapatnam Central, Visakhapatnam",
-      "Dwaraka Nagar, Visakhapatnam",
-    ],
-  },
-  {
-    location: "Vijayawada",
-    state: "Andhra Pradesh",
-    courts: [
-      "Vijayawada District Court, Vijayawada",
-    ],
-    policeStations: [
-      "Vijayawada Central, Vijayawada",
-      "Governorpet, Vijayawada",
+      "Shimla Central, Shimla",
+      "New Shimla, Shimla",
     ],
   },
   {
@@ -580,14 +512,95 @@ export const LOCATION_DATA = [
     ],
   },
   {
-    location: "Jammu",
-    state: "Jammu & Kashmir",
+    location: "Surat",
+    state: "Gujarat",
     courts: [
-      "Jammu District Court, Jammu",
+      "District Court, Surat",
     ],
     policeStations: [
-      "Jammu Central, Jammu",
-      "Gandhi Nagar, Jammu",
+      "Athwa, Surat",
+      "Katargam, Surat",
+      "Varachha, Surat",
+    ],
+  },
+  {
+    location: "Thane",
+    state: "Maharashtra",
+    courts: [
+      "Thane District Court, Thane",
+    ],
+    policeStations: [
+      "Thane Nagar, Thane",
+      "Kasarvadavali, Thane",
+      "Mumbra, Thane",
+    ],
+  },
+  {
+    location: "Thiruvananthapuram",
+    state: "Kerala",
+    courts: [
+      "District Court, Thiruvananthapuram",
+    ],
+    policeStations: [
+      "Thiruvananthapuram Central, Thiruvananthapuram",
+      "Kazhakootam, Thiruvananthapuram",
+    ],
+  },
+  {
+    location: "Udaipur",
+    state: "Rajasthan",
+    courts: [
+      "District Court, Udaipur",
+    ],
+    policeStations: [
+      "Udaipur Central, Udaipur",
+      "Hiran Magri, Udaipur",
+    ],
+  },
+  {
+    location: "Vadodara",
+    state: "Gujarat",
+    courts: [
+      "District Court, Vadodara",
+    ],
+    policeStations: [
+      "Sayajigunj, Vadodara",
+      "Manjalpur, Vadodara",
+      "Gotri, Vadodara",
+    ],
+  },
+  {
+    location: "Varanasi",
+    state: "Uttar Pradesh",
+    courts: [
+      "Varanasi District Court, Varanasi",
+    ],
+    policeStations: [
+      "Varanasi Central, Varanasi",
+      "Sigra, Varanasi",
+      "Lanka, Varanasi",
+    ],
+  },
+  {
+    location: "Vijayawada",
+    state: "Andhra Pradesh",
+    courts: [
+      "Vijayawada District Court, Vijayawada",
+    ],
+    policeStations: [
+      "Vijayawada Central, Vijayawada",
+      "Governorpet, Vijayawada",
+    ],
+  },
+  {
+    location: "Visakhapatnam",
+    state: "Andhra Pradesh",
+    courts: [
+      "Visakhapatnam District Court, Visakhapatnam",
+    ],
+    policeStations: [
+      "Visakhapatnam Central, Visakhapatnam",
+      "Dwaraka Nagar, Visakhapatnam",
     ],
   },
 ];
