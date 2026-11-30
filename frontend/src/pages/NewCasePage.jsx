@@ -470,13 +470,13 @@ export default function NewCasePage() {
       </div>
       <div className="form-grid-2">
         <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.state, datalistOptions: getStates() }}
+          field={{ ...JURISDICTION_FIELDS.state, options: getStates() }}
           value={form.state} 
           onChange={handleChange('state')} 
           error={errors.state} 
         />
         <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.district, datalistOptions: filteredDistricts }}
+          field={{ ...JURISDICTION_FIELDS.district, options: filteredDistricts }}
           value={form.district} 
           onChange={handleChange('district')} 
           error={errors.district} 

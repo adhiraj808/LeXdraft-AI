@@ -144,15 +144,15 @@ export const JURISDICTION_FIELDS = {
     label: 'State', 
     hint: 'Select your state', 
     required: true,
-    datalist: 'state-list',
-    datalistOptions: [] // Will be populated from getStates()
+    type: 'select',  // Proper dropdown that opens on click
+    options: [] // Will be populated from getStates()
   },
   district: { 
     label: 'District', 
     hint: 'Select your district', 
     required: true,
-    datalist: 'district-list',
-    datalistOptions: [] // Will be populated from getDistrictsForState()
+    type: 'select',  // Proper dropdown that opens on click
+    options: [] // Will be populated from getDistrictsForState()
   },
   court_name: { 
     label: 'Name of the Court', 
