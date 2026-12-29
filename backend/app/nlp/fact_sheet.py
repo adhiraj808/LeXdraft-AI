@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.nlp.parties import CITIES, roles, speaks_as_client
+
 FactStatus = Literal["PROVIDED", "MISSING", "INFERRED"]
 PartyRole = Literal["plaintiff", "defendant", "unknown"]
 EntityType = Literal["individual", "company", "partnership", "llp", "trust", "government", "other", "unknown"]
@@ -266,7 +268,7 @@ def _normalise(text: str) -> str:
 
 
 def _tokens(text: str) -> List[str]:
-    return [t for t in re.split(r"[^a-z0-9]+", _normalise(text)) if len(t) > 1]
+    return [t for t in re.split(r"[^a-z0-9\u0900-\u097F]+", _normalise(text)) if len(t) > 1]
 
 
 def is_grounded(value: Optional[str], raw_prompt: str, threshold: float = 0.7) -> bool:
@@ -457,10 +459,26 @@ _DATE_RE = re.compile(
     re.IGNORECASE,
 )
 _PLACE_RE = re.compile(r"\b(?:at|in|before)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*)")
-_STATUTE_RE = re.compile(
-    r"\b(?:Section|Sec\.|S\.)\s*\d+[A-Za-z]?(?:\s*(?:of|r/w|read with)\s*"
-    r"[A-Z][\w\s]*Act(?:\s+\d{4})?)?\b",
+# "at Bright Tech Pvt Ltd" and "worked at Infosys" name an employer or a shop, not the place of a court.
+_ORG_WORD_RE = re.compile(
+    r"\b(?:Pvt|Private|Ltd|Limited|LLP|Inc|Corp\w*|Compan\w+|Bank|School|College|University|Institute|Academy|Hospital|Clinic|Hotel|"
+    r"Restaurant|Factory|Mills?|Industries|Enterprises|Technolog\w+|Solutions|Services|Traders|Motors|Builders?|Developers?|"
+    r"Constructions?|Stores?|Mart|Agency|Associates|Group|Textiles|Foundation|Trust|Society)\b",
     re.IGNORECASE,
+)
+_WORKPLACE_RE = re.compile(r"\b(?:work\w*|employ\w*|jobs?|serv(?:ed|ing)|join\w*|stud\w+|intern\w*)(?:\s+\w+){0,3}\s+$", re.IGNORECASE)
+_COURT_RE = re.compile(r"\b(?:Court|Tribunal|Commission|Forum|Judge|Magistrate)\b")
+_LAW = (
+    r"(?:\s+(?:of\s+)?(?:the\s+)?(?:IPC|BNSS|BNS|CrPC|CPC|BSA|(?:(?:(?:[A-Z]\.)+|[A-Z][A-Za-z&]*)\s+(?:of\s+)?){1,5}Act(?:,?\s+\d{4})?))"
+)
+# "Section 323, 325, 34 IPC" is one citation. Without the law at the end, "Section 138, 15 days" is not.
+_STATUTE_RE = re.compile(
+    r"\b(?:[Ss]ections?|SECTIONS?|[Ss]ec\.|S\.)\s*\d+[A-Za-z]{0,2}(?:(?:\s*(?:,|/|&|and|r/w|read\s+with)\s*\d+[A-Z]{0,2})+"
+    + _LAW + "|" + _LAW + r"?)(?!\w)"
+)
+# An Act named without a section: "Maharashtra Rent Control Act".
+_ACT_RE = re.compile(
+    r"\b(?!(?:Violat\w+|Under|The|This|That|Seeking|Notice|An?|And|Of|By|As|In|Section)\b)((?:(?:(?:[A-Z]\.)+|[A-Z][A-Za-z&]*)\s+(?:of\s+|and\s+)?){1,5}Act(?:,?\s+\d{4})?)\b"
 )
 # Organization pattern: capitalized phrases that look like company/party names.
 _ORG_RE = re.compile(
@@ -478,11 +496,24 @@ _NOTICE_DATE_RE = re.compile(
     r"(\d{1,2}[\s/-]?[A-Za-z]+[\s/-]?\d{2,4}|[A-Za-z]+\s+\d{1,2}[\s,/-]?\d{2,4})",
     re.IGNORECASE,
 )
-# Relief sought pattern
+# Relief sought pattern. "I want ..." is quoted whole by language.wanted().
 _RELIEF_RE = re.compile(
-    r"\b(?:seeking|claiming|praying for|asking for)\s+(.+?)(?:\.|$|\bunder\b)",
-    re.IGNORECASE,
+    r"(?<!\bI )(?<!\bwe )(?<!not )(?<!n't )\b(?:seek(?:s|ing)?|claiming|praying for|asking for|wants?)\s+(.+?)(?:\.(?!\d)|$|\bunder\b)",
+    re.IGNORECASE | re.MULTILINE,
 )
+# Filing a case is no relief: "wants to file a case", "wants criminal complaint".
+_NO_RELIEF_RE = re.compile(r"(?:to\s+(?:file|lodge|start)\b.*|(?:a\s+)?(?:criminal\s+|police\s+)?(?:complaint|case|fir))", re.IGNORECASE)
+_REPORTS_RE = re.compile(r"\b(?:claims?|alleges?|says?|said|argues?|fears?)\b", re.IGNORECASE)
+
+
+def _is_the_clients(match: "re.Match[str]") -> bool:
+    """Not "my landlord wants to evict me", nor what one side says that the other side wants."""
+    before = re.split(r"[.\n]\s", match.string[: match.start()])[-1]
+    other = roles(match.string)[1]
+    told_by_client = speaks_as_client(match.string) and re.match(r"(?:wants|seeks)\b", match[0], re.IGNORECASE)
+    return not (told_by_client or _REPORTS_RE.search(before) or (other and before.lower().rstrip().removesuffix(" is").endswith(other)))
+
+
 # Claim type pattern
 _CLAIM_TYPE_RE = re.compile(
     r"\b(?:for|under)\s+(breach of contract|non.delivery|cheque.bounce|specific.performance|recovery|damages|eviction|divorce|termination|wrongful.termination)",
@@ -493,6 +524,70 @@ _CLAIM_TYPE_EXTRA_RE = re.compile(
     r"\b(breach of contract|breach|non.delivery|failed to deliver|cheque.bounce|specific.performance|recovery of|damages|eviction|divorce|termination|wrongful.termination)\b",
     re.IGNORECASE,
 )
+
+
+_CITY = r"([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)"
+_COURT_KIND = r"(?i:labour|family|sessions?|district|civil|consumer|magistrate)"
+_HIGH_COURT_RE = re.compile(r"\b(?!Jurisdiction)((?:[A-Z][a-z]+\s+(?:and\s+|&\s+)?){1,3}High\s+Court)\b")
+_COURT_IN_CITY_RE = re.compile(rf"\b({_COURT_KIND}\s+[Cc]ourt),?\s+(?:(?:of|at|in)\s+)?{_CITY}")
+_CITY_COURT_RE = re.compile(rf"\b{_CITY}\s+({_COURT_KIND}\s+)?(?:[Cc]ourts?|[Jj]urisdiction)\b")
+_CITY_ALONE_RE = re.compile(rf"(?:\A|[.;\n])\s*{_CITY}\s*(?=[.;\n]|\Z)")
+_POLICE_RE = re.compile(r"\b(?:PS|Police|Cyber|Crime|Station|Thana)\b")
+
+
+def _known_city(name: str) -> str:
+    """'Cyber Crime Pune' -> 'Pune'; '' when no word of it is a city we know."""
+    city = next((word for word in reversed(name.split()) if word.lower() in CITIES), "")
+    return f"New {city}" if city and f"New {city}" in name else city
+
+
+def court_and_place(text: str) -> str:
+    """The court the client names, as "Family Court, Delhi", "Delhi High Court" or just "Delhi". '' when there is none."""
+    high = _HIGH_COURT_RE.search(text)
+    if high:
+        return high.group(1)
+    named = _COURT_IN_CITY_RE.search(text)
+    if named and _known_city(named.group(2)):
+        return f"{named.group(1).title()}, {_known_city(named.group(2))}"
+    for match in _CITY_COURT_RE.finditer(text):
+        city = _known_city(match.group(1))
+        if city:
+            return f"{match.group(2).strip().title()} Court, {city}" if match.group(2) else city
+    return next((city for match in _CITY_ALONE_RE.finditer(text) if (city := _known_city(match.group(1)))), "")
+
+
+def _places_in(text: str) -> List[str]:
+    """Places after "at", "in" or "before", without the companies and workplaces that also stand there."""
+    found = []
+    for match in _PLACE_RE.finditer(text):
+        name = match.group(1).strip()
+        at_work = match.group(0).lower().startswith("at") and _WORKPLACE_RE.search(text[: match.start()])
+        if _POLICE_RE.search(name) or _POLICE_RE.match(text[match.end() :].lstrip()):
+            name = _known_city(name)  # a police station names no court, but its city may
+        if name and not at_work and not _ORG_WORD_RE.search(name) and not _ORG_WORD_RE.match(text[match.end() :].lstrip()):
+            found.append(name)
+    return found
+
+
+# A capital at the start of a sentence makes no name: "Theft at ...", "They fired me".
+_SENTENCE_START_RE = re.compile(r"(?:\A|[.!?\n])\s*$")
+_DOES_SOMETHING_RE = re.compile(
+    r"\s*(?:[A-Z(&]|and\s+[A-Z]|has|had|have|is|was|did|does|will|took|hit|beat|gave|stole|sold|sent|broke|owes|refuses|and\s+I\b|\w+ed\b|\w+s\s+(?:to|me|my|not)\b)"
+)
+_NO_NAME = {
+    "they", "he", "she", "it", "we", "you", "my", "our", "his", "her", "their", "this", "that", "there", "when", "after", "before",
+    "since", "while", "then", "now", "because", "if", "also", "please", "yesterday", "today", "last", "one", "some", "no", "not",
+    "january", "february", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+}  # fmt: skip
+
+
+def _is_name(match: "re.Match[str]", text: str) -> bool:
+    name = match.group(1)
+    if " " in name:
+        return True
+    if name.lower() in _NO_NAME:
+        return False
+    return not _SENTENCE_START_RE.search(text[: match.start()]) or bool(_DOES_SOMETHING_RE.match(text, match.end()))
 
 
 def _extract_orgs(text: str) -> List[str]:
@@ -506,9 +601,12 @@ def _extract_orgs(text: str) -> List[str]:
             "goods", "damages", "performance", "specific", "indian",
             "rs", "crore", "lakh", "worth", "failed", "deliver", "per", "dated",
             "seeking", "under", "march", "jamshedpur"
-        } and len(name) > 2:
+        } and len(name) > 2 and _is_name(match, text):
             found.append(name)
-    return list(dict.fromkeys(found))
+    # "at Karol Bagh, Delhi" and "in Pune": where it happened, not who did it.
+    places = [place for place in _places_in(text) if not _COURT_RE.search(place)]
+    places += [m[1] for place in places for m in re.finditer(rf"{re.escape(place)},\s+([A-Z][a-z]+)", text)]
+    return [name for name in dict.fromkeys(found) if name not in places]
 
 
 def build_from_text(raw_prompt: str, entities: Optional[Dict[str, Any]] = None) -> FactSheet:
@@ -558,11 +656,12 @@ def build_from_text(raw_prompt: str, entities: Optional[Dict[str, Any]] = None) 
 
     places = [p for p in (entities.get("locations") or []) if p]
     if not places:
-        places = [m.group(1).strip() for m in _PLACE_RE.finditer(prompt)]
+        places = [place for place in (court_and_place(prompt), *_places_in(prompt)) if place]
 
     statutes = [s for s in (entities.get("statutes") or []) if s]
     if not statutes:
         statutes = [m.group(0).strip() for m in _STATUTE_RE.finditer(prompt)]
+        statutes += [act for act in _ACT_RE.findall(prompt) if not any(act in statute for statute in statutes)]
 
     # Contract date
     contract_dates = [m.group(1).strip() for m in _CONTRACT_DATE_RE.finditer(prompt)]
@@ -575,7 +674,7 @@ def build_from_text(raw_prompt: str, entities: Optional[Dict[str, Any]] = None) 
         dates = [d for d in dates if not any(is_grounded(d, nd) for nd in notice_dates)]
 
     # Relief sought (list of items, split by "and" or commas)
-    relief_matches = [m.group(1).strip() for m in _RELIEF_RE.finditer(prompt)]
+    relief_matches = [m.group(1).strip() for m in _RELIEF_RE.finditer(prompt) if _is_the_clients(m)]
 
     # Claim type: raw phrase + controlled enum
     claim_type_matches = [m.group(1).strip().replace(".", " ").replace("_", " ") for m in _CLAIM_TYPE_RE.finditer(prompt)]
@@ -619,11 +718,11 @@ def build_from_text(raw_prompt: str, entities: Optional[Dict[str, Any]] = None) 
         # Split relief by "and" or commas, keep as list
         relief_items = []
         for item in relief_matches:
-            # Split on "and" or commas
-            parts = re.split(r'\s+and\s+|,\s*', item)
+            # Split on "and" or commas, but neither "Rs 25,000" nor "on grounds of cruelty and desertion"
+            parts = [item] if re.search(r"\bgrounds?\b", item, re.IGNORECASE) else re.split(r"\s+and\s+|,\s+", item)
             for p in parts:
                 p = p.strip()
-                if p:
+                if p and not _NO_RELIEF_RE.fullmatch(p):
                     relief_items.append(FactField(value=p, status="PROVIDED", source_span=item))
         sheet.relief_sought = relief_items
     if claim_type_matches:

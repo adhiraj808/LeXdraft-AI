@@ -6,6 +6,7 @@ Classifies legal cases into: Criminal, Civil, Family, Labour, Constitutional, Pr
 import asyncio
 import logging
 import os
+import re
 from typing import Dict, List, Tuple
 
 from app.core.config import settings
@@ -87,6 +88,14 @@ KEYWORD_PATTERNS = {
 }
 
 
+# Getting a rent deposit back is a claim for money, although a landlord and a house are involved.
+_DEPOSIT_RE = re.compile(r"\bdeposit\b", re.IGNORECASE)
+_ABOUT_THE_PROPERTY_RE = re.compile(
+    r"\b(?:possession|evict\w*|title|partition|encroach\w*|sale deed|registry|mutation|trespass\w*|mortgage|ownership)\b",
+    re.IGNORECASE,
+)
+
+
 class CaseClassifier:
     """
     Classifies legal case descriptions into predefined categories.
@@ -152,7 +161,6 @@ class CaseClassifier:
 
     def _keyword_classify(self, text: str) -> Tuple[str, float]:
         """Score each category by keyword pattern frequency with word boundaries."""
-        import re
         text_lower = text.lower()
         scores = {}
         for category, patterns in KEYWORD_PATTERNS.items():
@@ -166,8 +174,10 @@ class CaseClassifier:
             return "Civil", 0.3  # Default
 
         best = max(scores, key=scores.get)
+        if best == "Property Dispute" and _DEPOSIT_RE.search(text) and not _ABOUT_THE_PROPERTY_RE.search(text):
+            best = "Civil"
         total = sum(scores.values())
-        confidence = round(scores[best] / total, 3) if total > 0 else 0.5
+        confidence = round(max(scores.values()) / total, 3) if total > 0 else 0.5
         return best, min(confidence, 0.95)
 
     def classify(self, text: str) -> Dict:

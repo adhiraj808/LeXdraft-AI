@@ -9,11 +9,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api.routes import admin, auth, cases, health, rag
+from app.api.routes import admin, advice, ai, auth, cases, health, rag
 from app.core.config import settings
 from app.core.logging import setup_logging
 from app.core.middleware import (
@@ -21,10 +20,10 @@ from app.core.middleware import (
     HostGuardMiddleware,
     RequestContextMiddleware,
 )
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, rate_limit_exceeded
 from app.db.postgres import dispose_engine, init_db
 from app.db.redis_client import close_redis, init_redis
-from app.nlp.pipeline import NLPPipeline
+from app.nlp.pipeline import NLPPipeline, set_nlp
 from app.services.case_service import recover_stale_cases
 from app.workers.case_worker import close_arq_redis, get_arq_redis
 
@@ -64,11 +63,14 @@ async def lifespan(app: FastAPI):
     # Initialize Arq Redis connection pool for job queue
     logger.info("Initializing Arq job queue...")
     try:
-        await get_arq_redis()
-        logger.info("Arq job queue connected.")
+        if settings.REDIS_ENABLED:
+            await get_arq_redis()
+            logger.info("Arq job queue connected.")
     except Exception as e:
-        logger.error(f"Failed to initialize Arq job queue: {e}")
-        raise
+        if settings.REDIS_REQUIRED:
+            logger.error(f"Failed to initialize Arq job queue: {e}")
+            raise
+        logger.warning(f"No job queue ({type(e).__name__}): drafts will be written in this process.")
 
     # Load NLP models in background (don't block startup)
     logger.info("Starting NLP model loading in background...")
@@ -76,6 +78,7 @@ async def lifespan(app: FastAPI):
     # Start loading in background, don't block startup
     asyncio.create_task(nlp_pipeline.load())
     app.state.nlp_pipeline = nlp_pipeline
+    set_nlp(nlp_pipeline)
     logger.info("NLP pipeline loading started in background.")
 
     logger.info("Lifespan startup complete, yielding...")
@@ -101,7 +104,7 @@ def create_app() -> FastAPI:
 
     # Rate limiter
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
     app.add_middleware(SlowAPIMiddleware)
 
     # Security / hygiene middlewares (pure ASGI, no per-request streaming wrapper).
@@ -127,6 +130,8 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/api/v1", tags=["health"])
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(cases.router, prefix="/api/v1/cases", tags=["cases"])
+    app.include_router(advice.router, prefix="/api/v1/advice", tags=["advice"])
+    app.include_router(ai.router, prefix="/api/v1/ai", tags=["ai"])
     app.include_router(rag.router, prefix="/api/v1/rag", tags=["rag"])
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 

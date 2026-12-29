@@ -5,20 +5,27 @@ Access: only users with role == "admin" (403 otherwise).
 
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.core.rate_limit import RULES, block_log, current_usage
 from app.core.security import get_current_user
 from app.db.postgres import get_db
 from app.db.redis_client import delete_case_cache
 from app.models.case import Case, Draft
+from app.models.chat_history import ChatHistory, ChatSource
+from app.models.usage import AIUsage
 from app.models.user import User
+from app.nlp.generator.cloud import PROVIDERS, CloudGenerator
+from app.nlp.generator.engine import get_engine
+from app.nlp.generator.telemetry import collect_calls
+from app.services import usage_service as usage
+from app.services.ai_settings import AISettings, is_built_in, load_ai_settings, save_ai_settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -84,16 +91,10 @@ class RoleUpdate(BaseModel):
 
 
 class ModelAdd(BaseModel):
-    id: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_.:-]+$")
-    label: str = Field(min_length=1, max_length=100)
-    provider: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9_.-]+$")
-
-
-class AdminStatusResponse(BaseModel):
-    enabled: bool
-    model: str
-    blocked_users: List[str]
-    models: List[dict]
+    # The model's name at the provider, for example "openai/gpt-oss-120b"
+    id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_./:-]+$")
+    label: str = Field(min_length=1, max_length=60)
+    provider: Literal["groq", "hf", "openai"]
 
 
 class BlockUserRequest(BaseModel):
@@ -109,41 +110,17 @@ class DeleteUserDataRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=64)
 
 
-class ToggleLLMResponse(BaseModel):
-    enabled: bool
-
-
-class SetModelRequest(BaseModel):
-    model: str = Field(min_length=1, max_length=50)
-
-
-class SetModelResponse(BaseModel):
-    model: str
-
-
-class AddModelResponse(BaseModel):
-    success: bool
-    models: List[dict]
-
-
-class ModelsResponse(BaseModel):
-    success: bool
-    models: List[dict]
-
-
-# ---------- Global AI State (in-memory, resets on restart) ----------
-LLM_ENABLED = True
-CURRENT_MODEL = getattr(settings, "MODEL_PROVIDER", "groq") or "groq"
-
-AVAILABLE_MODELS = [
-    {"id": "groq", "label": "Groq", "provider": "api"},
-    {"id": "hf", "label": "Hugging Face", "provider": "api"},
-    {"id": "local", "label": "Local Model", "provider": "local"},
-    {"id": "template", "label": "Template", "provider": "template"},
-]
+class AISettingsUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    engine: Optional[str] = Field(default=None, max_length=100)
 
 
 # ---------- Helpers ----------
+
+
+def _escape_like(text: str) -> str:
+    """'%' and '_' typed into a search box are characters, not wildcards."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 async def _get_user_or_404(db: AsyncSession, user_id: str) -> User:
@@ -155,8 +132,8 @@ async def _get_user_or_404(db: AsyncSession, user_id: str) -> User:
     return user
 
 
-async def _delete_user_cases(db: AsyncSession, user_id: str) -> List[str]:
-    """Delete every case (and its draft) of a user with bulk statements.
+async def _delete_user_data(db: AsyncSession, user_id: str) -> List[str]:
+    """Delete every case (and its draft) and every advice chat of a user with bulk statements.
 
     Returns the deleted case ids so the caller can clear their cache entries once the
     transaction has been committed.
@@ -165,6 +142,10 @@ async def _delete_user_cases(db: AsyncSession, user_id: str) -> List[str]:
         (await db.execute(select(Case.id).where(Case.user_id == user_id)))
         .scalars()
         .all()
+    )
+    # Questions put to the legal assistant are as private as the cases.
+    await db.execute(
+        delete(ChatHistory).where(ChatHistory.user_id == user_id).execution_options(synchronize_session=False)
     )
     if case_ids:
         keep_session_state = {"synchronize_session": False}
@@ -189,20 +170,27 @@ async def _forget_cached_cases(case_ids: List[str]) -> None:
 # ---------- Admin Routes ----------
 
 
-@router.get("/users", response_model=List[AdminUserItem])
+@router.get("/users")
 async def admin_list_users(
+    q: str = Query("", max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
-):
-    users = (await db.execute(select(User).order_by(User.created_at))).scalars().all()
-    counts = dict(
-        (
-            await db.execute(
-                select(Case.user_id, func.count(Case.id)).group_by(Case.user_id)
-            )
-        ).all()
+) -> Dict[str, Any]:
+    query = select(User)
+    if q.strip():
+        like = f"%{_escape_like(q.strip())}%"
+        query = query.where(
+            or_(*(column.ilike(like, escape="\\") for column in (User.email, User.username, User.full_name)))
+        )
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    users = (await db.execute(query.order_by(User.created_at.desc()).offset(skip).limit(limit))).scalars().all()
+    cases_per_user = await db.execute(
+        select(Case.user_id, func.count(Case.id)).where(Case.user_id.in_([u.id for u in users])).group_by(Case.user_id)
     )
-    return [
+    counts = {user_id: number for user_id, number in cases_per_user}
+    items = [
         AdminUserItem(
             id=u.id,
             email=u.email,
@@ -215,6 +203,7 @@ async def admin_list_users(
         )
         for u in users
     ]
+    return {"items": items, "total": total}
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserItem)
@@ -266,7 +255,7 @@ async def admin_delete_user(
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     user = await _get_user_or_404(db, user_id)
     email = user.email
-    case_ids = await _delete_user_cases(db, user_id)
+    case_ids = await _delete_user_data(db, user_id)
     await db.execute(
         delete(User)
         .where(User.id == user_id)
@@ -282,24 +271,30 @@ async def admin_delete_user(
     )
 
 
-@router.get("/cases", response_model=List[AdminCaseItem])
+@router.get("/cases")
 async def admin_list_cases(
+    q: str = Query("", max_length=100),
+    status: Literal["", "pending", "processing", "completed", "failed"] = "",
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
-):
-    rows = (
-        await db.execute(
-            select(Case, User.email, Draft.id, Draft.model_used)
-            .join(User, User.id == Case.user_id)
-            .outerjoin(Draft, Draft.case_id == Case.id)
-            .order_by(Case.created_at.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-    ).all()
-    return [
+) -> Dict[str, Any]:
+    query = (
+        select(Case, User.email, Draft.id, Draft.model_used)
+        .join(User, User.id == Case.user_id)
+        .outerjoin(Draft, Draft.case_id == Case.id)
+    )
+    if status:
+        query = query.where(Case.status == status)
+    if q.strip():
+        like = f"%{_escape_like(q.strip())}%"
+        query = query.where(or_(Case.title.ilike(like, escape="\\"), User.email.ilike(like, escape="\\")))
+    total = (
+        await db.execute(select(func.count()).select_from(query.with_only_columns(Case.id).subquery()))
+    ).scalar_one()
+    rows = (await db.execute(query.order_by(Case.created_at.desc()).offset(skip).limit(limit))).all()
+    items = [
         AdminCaseItem(
             id=case.id,
             title=case.title,
@@ -313,6 +308,7 @@ async def admin_list_cases(
         )
         for case, email, draft_id, model_used in rows
     ]
+    return {"items": items, "total": total}
 
 
 @router.delete("/cases/{case_id}", status_code=204)
@@ -359,7 +355,7 @@ async def admin_reprocess_case(
     case.status = "pending"
     await db.commit()
     service = CaseService(db)
-    job_id = await service.enqueue_processing(case.id, strict=False)
+    job_id = await service.enqueue_processing(case.id)
     audit_log(admin, "reprocess_case", "case", {"case_id": case_id})
     return {
         "id": case.id,
@@ -369,115 +365,185 @@ async def admin_reprocess_case(
     }
 
 
+# ---------- Overview ----------
+
+PROVIDER_NAMES = {"groq": "Groq", "hf": "Hugging Face", "openai": "Custom API", "local": "Local model"}
+
+
+@router.get("/overview")
+async def admin_overview(
+    days: int = Query(14, ge=7, le=90),
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Everything on the overview: the engine chain, texts written per day, quotas and rate limits."""
+    config = await load_ai_settings(db)
+    latest = await usage.last_calls(db)
+    quotas = await usage.provider_quotas(db)
+    local = get_engine().local
+
+    clouds = [
+        {
+            "id": provider,
+            "name": PROVIDER_NAMES[provider],
+            "model": CloudGenerator.endpoint(provider)[2],
+            "ready": CloudGenerator.configured(provider),
+            "problem": None if CloudGenerator.configured(provider) else "No API key in .env",
+            "last_call": latest.get(provider),
+            "quota": quotas.get(provider),
+        }
+        for provider in PROVIDERS
+    ]
+    counts = {
+        "users": select(func.count(User.id)),
+        "blocked_users": select(func.count(User.id)).where(User.is_active.is_(False)),
+        "cases": select(func.count(Case.id)),
+        "failed_cases": select(func.count(Case.id)).where(Case.status == "failed"),
+        "questions": select(func.count(ChatHistory.id)).where(ChatHistory.source == ChatSource.LEGAL_ASSISTANT),
+    }
+    return {
+        "totals": {name: (await db.execute(query)).scalar_one() for name, query in counts.items()},
+        "ai": {"enabled": config.enabled, "engine": config.engine},
+        "chain": {
+            "cloud": clouds,
+            "local": {
+                "id": "local",
+                "name": PROVIDER_NAMES["local"],
+                "model": local.model_name,
+                "ready": local.is_available(),
+                "problem": local.problem(),
+                "last_call": latest.get("local"),
+            },
+        },
+        "daily": await usage.daily_texts(db, days),
+        "calls": await usage.call_outcomes(db, days),
+        "limits": await _limits(db),
+    }
+
+
+async def _limits(db: AsyncSession) -> Dict[str, Any]:
+    """Each rule with the people closest to it right now, plus what was refused since the server started."""
+    recent = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+    active = (
+        await db.execute(
+            select(User.id, User.email).where(User.id.in_(select(AIUsage.user_id).where(AIUsage.created_at >= recent)))
+        )
+    ).all()
+    emails = {user_id: email for user_id, email in active}
+    rules = []
+    for rule, value in RULES.items():
+        people = []
+        if rule in ("drafts", "advice"):
+            people = [{"email": email, **current_usage(rule, user_id)} for user_id, email in emails.items()]
+            people = sorted((p for p in people if p["used"]), key=lambda p: -p["used"])[:5]
+        rules.append({"id": rule, "limit": value, "blocked": block_log.counts[rule], "people": people})
+    blocked_ids = {entry["user_id"] for entry in block_log.recent if entry["user_id"]} - set(emails)
+    if blocked_ids:
+        rows = await db.execute(select(User.id, User.email).where(User.id.in_(blocked_ids)))
+        emails.update({user_id: email for user_id, email in rows.all()})
+    return {
+        "since": block_log.started_at.isoformat(),
+        "rules": rules,
+        "recent_blocks": [
+            {"at": e["at"], "rule": e["rule"], "who": emails.get(e["user_id"] or "") or e["ip"]} for e in block_log.recent
+        ],
+    }
+
+
 # ---------- AI Configuration Routes ----------
 
 
-@router.get("/status", response_model=AdminStatusResponse)
-async def admin_status(
-    db: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    """Get current AI configuration status."""
-    blocked = (
-        (
-            await db.execute(
-                select(User.username)
-                .where(User.is_active.is_(False))
-                .order_by(User.username)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return AdminStatusResponse(
-        enabled=LLM_ENABLED,
-        model=CURRENT_MODEL,
-        blocked_users=list(blocked),
-        models=AVAILABLE_MODELS,
-    )
+def _ai_state(config: AISettings) -> Dict[str, Any]:
+    return {
+        "enabled": config.enabled,
+        "engine": config.engine,
+        "engines": [{**engine, "built_in": is_built_in(engine["id"])} for engine in config.engines()],
+    }
 
 
-@router.post("/toggle-llm", response_model=ToggleLLMResponse)
-async def admin_toggle_llm(request: Request, admin: User = Depends(require_admin)):
-    """Enable/disable AI draft generation entirely."""
-    global LLM_ENABLED
-    LLM_ENABLED = not LLM_ENABLED
-    audit_log(admin, "toggle_llm", "system", {"enabled": LLM_ENABLED})
-    logger.info(f"Admin toggled LLM: {'enabled' if LLM_ENABLED else 'disabled'}")
-    return ToggleLLMResponse(enabled=LLM_ENABLED)
+@router.get("/ai")
+async def admin_get_ai(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)) -> Dict[str, Any]:
+    return _ai_state(await load_ai_settings(db))
 
 
-@router.post("/set-model", response_model=SetModelResponse)
-async def admin_set_model(
-    request: Request,
-    payload: SetModelRequest,
-    admin: User = Depends(require_admin),
-):
-    """Set the default AI model for draft generation."""
-    global CURRENT_MODEL
-    if not any(m["id"] == payload.model for m in AVAILABLE_MODELS):
-        raise HTTPException(
-            status_code=400, detail=f"Model {payload.model} not in available models"
-        )
-    CURRENT_MODEL = payload.model
-    audit_log(admin, "set_model", "system", {"model": CURRENT_MODEL})
-    logger.info(f"Admin set default model to: {CURRENT_MODEL}")
-    return SetModelResponse(model=CURRENT_MODEL)
+@router.patch("/ai")
+async def admin_update_ai(
+    payload: AISettingsUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)
+) -> Dict[str, Any]:
+    """Switch AI writing on or off, or change the default engine. Applies to the next draft or question."""
+    config = await load_ai_settings(db)
+    if payload.enabled is not None:
+        config.enabled = payload.enabled
+    if payload.engine is not None:
+        if not config.has(payload.engine):
+            raise HTTPException(status_code=400, detail=f"Unknown engine: {payload.engine}")
+        config.engine = payload.engine
+    await save_ai_settings(db, config)
+    audit_log(admin, "update_ai", "system", payload.model_dump(exclude_none=True))
+    return _ai_state(config)
 
 
-@router.post("/add-model", response_model=AddModelResponse)
+@router.post("/ai/models", status_code=201)
 async def admin_add_model(
-    request: Request,
-    payload: ModelAdd,
-    admin: User = Depends(require_admin),
-):
-    """Add a new model to the available models list."""
-    if any(m["id"] == payload.id for m in AVAILABLE_MODELS):
-        raise HTTPException(
-            status_code=400, detail=f"Model with id {payload.id} already exists"
-        )
-    if len(AVAILABLE_MODELS) >= MAX_MODELS:
-        raise HTTPException(
-            status_code=400, detail=f"At most {MAX_MODELS} models can be registered"
-        )
-    AVAILABLE_MODELS.append(
-        {"id": payload.id, "label": payload.label, "provider": payload.provider}
-    )
-    audit_log(
-        admin,
-        "add_model",
-        "system",
-        {"model_id": payload.id, "label": payload.label, "provider": payload.provider},
-    )
-    logger.info(f"Admin added model: {payload.id} ({payload.label})")
-    return AddModelResponse(success=True, models=AVAILABLE_MODELS)
+    payload: ModelAdd, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)
+) -> Dict[str, Any]:
+    """Offer another cloud model of a provider that already has an API key."""
+    config = await load_ai_settings(db)
+    if config.has(payload.id):
+        raise HTTPException(status_code=400, detail=f"{payload.id} is already in the list")
+    if len(config.models) >= MAX_MODELS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_MODELS} models can be added")
+    config.models = [*config.models, payload.model_dump()]
+    await save_ai_settings(db, config)
+    audit_log(admin, "add_model", "system", payload.model_dump())
+    return _ai_state(config)
 
 
-@router.get("/models", response_model=ModelsResponse)
-async def admin_get_models(admin: User = Depends(require_admin)):
-    """Get all available models."""
-    return ModelsResponse(success=True, models=AVAILABLE_MODELS)
-
-
-@router.delete("/models/{model_id}")
+# ":path" because model names contain slashes
+@router.delete("/ai/models/{model_id:path}")
 async def admin_delete_model(
-    model_id: str,
-    admin: User = Depends(require_admin),
-):
-    """Delete a model from the available models list."""
-    global AVAILABLE_MODELS
-    # Prevent deletion of core models
-    core_models = {"groq", "hf", "local", "template"}
-    if model_id in core_models:
-        raise HTTPException(
-            status_code=400, detail=f"Cannot delete core model: {model_id}"
-        )
-    if not any(m["id"] == model_id for m in AVAILABLE_MODELS):
+    model_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)
+) -> Dict[str, Any]:
+    config = await load_ai_settings(db)
+    if not any(model["id"] == model_id for model in config.models):
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found")
-    AVAILABLE_MODELS = [m for m in AVAILABLE_MODELS if m["id"] != model_id]
+    config.models = [model for model in config.models if model["id"] != model_id]
+    if config.engine == model_id:
+        config.engine = "auto"
+    await save_ai_settings(db, config)
     audit_log(admin, "delete_model", "system", {"model_id": model_id})
-    logger.info(f"Admin deleted model: {model_id}")
-    return {"success": True, "models": AVAILABLE_MODELS}
+    return _ai_state(config)
+
+
+@router.post("/ai/test/{engine_id:path}")
+async def admin_test_engine(
+    engine_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)
+) -> Dict[str, Any]:
+    """Send one short request to an engine and report how it went."""
+    choice = (await load_ai_settings(db)).choice(engine_id)
+    messages = [{"role": "user", "content": "Reply with the single word: ready"}]
+    engine = get_engine()
+    with collect_calls() as log:
+        if choice.mode == "local":
+            problem = engine.local.problem()
+            if problem:
+                return {"ok": False, "message": problem}
+            await engine.local.call(messages, 50)
+        elif choice.mode == "auto" and choice.provider:
+            if not CloudGenerator.configured(choice.provider):
+                return {"ok": False, "message": "No API key in .env"}
+            await engine.cloud.call(choice.provider, messages, 200, choice.model)
+        else:
+            raise HTTPException(status_code=400, detail="Only a single cloud or local engine can be tested")
+    call = log.calls[-1]
+    await usage.record_calls(db, log, task="test", user_id=admin.id)
+    reasons = {
+        "offline": "Could not reach the provider: check the internet connection",
+        "rate_limited": "The provider's rate limit is used up",
+        "error": "The provider returned an error: check the API key and model name",
+    }
+    ok = call.status == "ok"
+    return {"ok": ok, "message": "Working" if ok else reasons.get(call.status, call.status), "latency_ms": call.latency_ms}
 
 
 # ---------- User Management ----------
@@ -501,7 +567,7 @@ async def admin_block_user(
     user.is_active = False
     case_ids: List[str] = []
     if payload.remove_data:
-        case_ids = await _delete_user_cases(db, user.id)
+        case_ids = await _delete_user_data(db, user.id)
     await db.commit()
     await _forget_cached_cases(case_ids)
     audit_log(
@@ -537,7 +603,7 @@ async def admin_delete_user_data(
 ):
     """Delete all cases and drafts of a user (the account itself is kept)."""
     user = await _get_user_or_404(db, payload.user_id)
-    case_ids = await _delete_user_cases(db, user.id)
+    case_ids = await _delete_user_data(db, user.id)
     await db.commit()
     await _forget_cached_cases(case_ids)
     audit_log(
@@ -548,11 +614,5 @@ async def admin_delete_user_data(
     )
     return {
         "success": True,
-        "message": f"Deleted {len(case_ids)} case(s) of {user.username}",
+        "message": f"Deleted {len(case_ids)} case(s) and all advice chats of {user.username}",
     }
-
-
-@router.get("/models-public", response_model=ModelsResponse)
-async def get_models_public():
-    """Public endpoint for frontend to fetch available models."""
-    return ModelsResponse(success=True, models=AVAILABLE_MODELS)

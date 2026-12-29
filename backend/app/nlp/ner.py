@@ -52,7 +52,7 @@ class LegalNERExtractor:
         for pattern in patterns:
             matches = re.findall(pattern, text, re.IGNORECASE)
             found.extend([m.strip() for m in matches if m.strip()])
-        return list(set(found))
+        return list(dict.fromkeys(found))
 
     def extract(self, text: str, doc=None) -> Dict[str, List[str]]:
         """
@@ -83,15 +83,16 @@ class LegalNERExtractor:
         statutes = self._extract_with_regex(text, self.STATUTE_PATTERNS)
         money = self._extract_with_regex(text, self.MONEY_PATTERNS)
 
-        # Deduplicate and clean
+        # Deduplicate in order of appearance. A set would shuffle the names on every run, and
+        # with them who is treated as petitioner and who as respondent.
         return {
-            "persons": list(set(persons)),
-            "organizations": list(set(organizations)),
-            "dates": list(set(dates)),
-            "locations": list(set(locations)),
-            "courts": list(set(courts)),
-            "statutes": list(set(statutes)),
-            "money": list(set(money)),
+            "persons": list(dict.fromkeys(persons)),
+            "organizations": list(dict.fromkeys(organizations)),
+            "dates": list(dict.fromkeys(dates)),
+            "locations": list(dict.fromkeys(locations)),
+            "courts": courts,
+            "statutes": statutes,
+            "money": money,
         }
 
     def get_primary_parties(self, entities: Dict, petitioner_hint: str = None, respondent_hint: str = None) -> Dict:

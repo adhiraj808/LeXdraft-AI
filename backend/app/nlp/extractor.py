@@ -10,31 +10,30 @@ prompt; otherwise it is downgraded to MISSING.
 
 import json
 import logging
-import threading
-import time
+import re
 from typing import Dict, Optional
 
-import httpx
-
-from app.core.config import settings
 from app.nlp.fact_sheet import (
     FactSheet,
     grounded_party,
     is_grounded,
     build_from_text,
     FactField,
+    PartyFact,
     normalize_amount_inr,
 )
+from app.nlp.generator.cloud import CloudGenerator
+from app.nlp.language import FIRST_PERSON, dates_in, detect_language, event_dates, format_date, named_parties, unwrap, wanted
+from app.nlp.parties import is_party, sides
 
 logger = logging.getLogger(__name__)
-GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 EXTRACT_PROMPT = """You extract structured legal case facts from the user's text.
 Return ONLY a valid JSON object with these exact keys — no narration, no explanation,
 no markdown fences. If a field is not explicitly stated in the text, use null.
 
 Keys:
-- petitioner_name: the complainant/plaintiff/petitioner name (or null)
+- petitioner_name: the complainant/plaintiff/petitioner name, copied exactly as written (or null)
 - respondent_name: the accused/respondent/defendant name (or null)
 - contract_date: the contract/execution date as written (or null)
 - delivery_date: the promised delivery/performance date as written (or null)
@@ -50,23 +49,11 @@ Keys:
 - relief_sought: array of relief items the client wants, verbatim (or [])
 - has_arbitration_clause: "yes" | "no" | "unknown" (or null)
 
+The text may be in English, Hindi or Hinglish (Hindi in Roman letters). Copy values exactly as they are written
+in the text; do not translate or transliterate them.
+
 User text:
 """
-
-_http: Optional[httpx.Client] = None
-_http_lock = threading.Lock()
-
-
-def _client() -> httpx.Client:
-    global _http
-    with _http_lock:
-        if _http is None:
-            _http = httpx.Client(
-                timeout=httpx.Timeout(90.0, connect=10.0),
-                limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
-            )
-        return _http
-
 
 def _parse_json_object(text: str) -> Optional[Dict]:
     text = text.strip()
@@ -93,63 +80,17 @@ def _parse_json_object(text: str) -> Optional[Dict]:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _llm_extract(prompt: str) -> Optional[Dict]:
-    """Call the LLM to extract fields. Returns dict or None on failure."""
-    if not settings.GROQ_API_KEY:
-        return None
-    payload = {
-        "model": settings.GROQ_MODEL,
-        "messages": [
-            {
-                "role": "system",
-                "content": "You extract structured legal case data. Output only JSON.",
-            },
-            {"role": "user", "content": EXTRACT_PROMPT + prompt},
-        ],
-        "temperature": 0.0,
-        "max_tokens": 2000,
-    }
-    delays = [3, 8, 20]
-    for attempt in range(4):
-        try:
-            resp = _client().post(
-                GROQ_API_URL,
-                headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
-                json=payload,
-            )
-            if resp.status_code == 200:
-                msg = resp.json()["choices"][0]["message"]
-                data = _parse_json_object(
-                    msg.get("content") or ""
-                ) or _parse_json_object(msg.get("reasoning") or "")
-                if data:
-                    return data
-                logger.warning("Groq extraction returned unparseable JSON")
-                return None
-            if resp.status_code in (429, 500, 502, 503) and attempt < 3:
-                if resp.status_code == 429:
-                    logger.warning("Groq extraction rate limited, failing fast")
-                    return None
-                wait = resp.headers.get("retry-after")
-                wait_s = (
-                    float(wait)
-                    if wait and str(wait).replace(".", "", 1).isdigit()
-                    else delays[attempt]
-                )
-                wait_s = min(wait_s, 30.0)
-                logger.info(
-                    f"Groq extraction status {resp.status_code}, retrying in {wait_s}s..."
-                )
-                time.sleep(wait_s)
-                continue
-            logger.warning(f"Groq extraction status {resp.status_code}, failing.")
-            return None
-        except Exception as e:
-            if attempt < 3:
-                time.sleep(delays[attempt])
-                continue
-            logger.warning(f"Groq extraction failed repeatedly ({type(e).__name__}), failing.")
-            return None
+async def _llm_extract(prompt: str, cloud: CloudGenerator) -> Optional[Dict]:
+    """Ask the first working cloud provider for the fields. None when none answers with JSON."""
+    messages = [
+        {"role": "system", "content": "You extract structured legal case data. Output only JSON."},
+        {"role": "user", "content": EXTRACT_PROMPT + prompt},
+    ]
+    for provider in cloud.providers():
+        text = await cloud.call(provider, messages, max_tokens=2000)
+        data = _parse_json_object(text) if text else None
+        if data:
+            return data
     return None
 
 
@@ -254,12 +195,64 @@ def _build_fact_sheet(raw_prompt: str, llm_data: Optional[Dict], entities: Optio
     return sheet
 
 
-def extract_case_fields(
-    prompt: str, entities: Optional[Dict] = None
-) -> FactSheet:
-    """Extract a FactSheet from a free prompt.
+def _set_parties(sheet: FactSheet, llm_data: Optional[Dict]) -> None:
+    """What the user says outright beats the AI's reading, which beats what the events tell."""
+    prompt = sheet.raw_prompt
+    petitioner, respondent = named_parties(prompt)
+    read = [
+        name if isinstance(name, str) and name and is_grounded(name, prompt) else None
+        for name in ((llm_data or {}).get("petitioner_name"), (llm_data or {}).get("respondent_name"))
+    ]
+    if not any(read):
+        read = list(sides(prompt))
+        narrator = petitioner or (FIRST_PERSON["en"].search(prompt) and not re.search(r"\bclients?\b", prompt, re.IGNORECASE))
+        if narrator and not read[1] and detect_language(prompt) == "en":
+            # "Rahul hit my car": whoever says "my" is the one who complains, so a single other name is the other side.
+            others = [p for p in sheet.parties if p.status != "MISSING" and is_party(p.name) and not _same_name(p.name, petitioner)]
+            read[1] = others[0].name if len(others) == 1 else next((p.name for p in others if p.role == "defendant"), None)
+    if _same_name(read[1], petitioner) or _same_name(read[0], respondent):
+        read.reverse()  # the AI had the sides the wrong way round
 
-    Returns a FactSheet on success (never None — falls back to deterministic).
-    """
-    llm_data = _llm_extract(prompt)
-    return _build_fact_sheet(prompt, llm_data, entities)
+    def party(stated: Optional[str], guess: Optional[str], role: str, blank: str) -> PartyFact:
+        status = "PROVIDED" if stated else "INFERRED" if guess else "MISSING"
+        return PartyFact(name=stated or guess or blank, role=role, status=status)
+
+    sheet.parties = [
+        party(petitioner, read[0], "plaintiff", "[Party 1]"),
+        party(respondent, read[1], "defendant", "[Party 2]"),
+    ]
+
+
+def _same_name(a: Optional[str], b: Optional[str]) -> bool:
+    """'Main Ramesh Kumar' (I, Ramesh Kumar) and 'Ramesh Kumar' are one person."""
+    return bool(a and b) and (a.lower() in b.lower() or b.lower() in a.lower())
+
+
+def _set_relief(sheet: FactSheet) -> None:
+    """What the user asks for in as many words ("I want my job back", "Mujhe paise wapas chahiye")."""
+    relief = wanted(sheet.raw_prompt)
+    if relief and not sheet.relief_sought:
+        sheet.relief_sought = [FactField(value=relief, status="PROVIDED", source_span=relief)]
+
+
+def _set_incident_date(sheet: FactSheet, from_ai: bool) -> None:
+    """Keep a date only if it can be the day of the dispute; with several to choose from, leave it open."""
+    possible = event_dates(sheet.raw_prompt)
+    given = dates_in(sheet.incident_date.value or "")
+    if given and given[0] in possible and (from_ai or len(possible) == 1):
+        return
+    if len(possible) == 1:
+        sheet.incident_date = FactField(value=format_date(possible[0]), status="INFERRED")
+    elif given or not sheet.incident_date.provided():
+        sheet.incident_date = FactField()
+
+
+async def extract_case_fields(prompt: str, cloud: Optional[CloudGenerator] = None) -> FactSheet:
+    """FactSheet of a free prompt. Without `cloud` (offline, or the user chose local) it uses patterns only."""
+    prompt = unwrap(prompt)
+    llm_data = await _llm_extract(prompt, cloud) if cloud else None
+    sheet = _build_fact_sheet(prompt, llm_data)
+    _set_parties(sheet, llm_data)
+    _set_relief(sheet)
+    _set_incident_date(sheet, from_ai=bool(llm_data and llm_data.get("incident_date")))
+    return sheet

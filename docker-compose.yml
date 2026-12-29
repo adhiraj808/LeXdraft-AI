@@ -62,9 +62,12 @@ services:
     volumes:
       - ./backend:/app
       - model_cache:/app/.cache
-    # spaCy + a cloud-LLM draft needs roughly 300-400 MB. The ML image (RAG,
-    # embeddings) needs materially more - use Dockerfile.ml for that.
-    mem_limit: 1g
+      # The offline model file, which the named volume above would hide.
+      - ./backend/.cache/models:/app/.cache/models
+    # spaCy + a cloud-LLM draft needs roughly 300-400 MB, the offline model about 3.3 GB more
+    # once it is used. Without it APP_MEM_LIMIT=1g is enough. The ML image (RAG, embeddings)
+    # needs materially more - use Dockerfile.ml for that.
+    mem_limit: ${APP_MEM_LIMIT:-5g}
     # Development command with hot reload
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
     # Production command (uncomment, and comment out --reload above):
@@ -108,7 +111,8 @@ services:
     volumes:
       - ./backend:/app
       - model_cache:/app/.cache
-    mem_limit: 1g
+      - ./backend/.cache/models:/app/.cache/models
+    mem_limit: ${APP_MEM_LIMIT:-5g}
     command: arq app.workers.case_worker.WorkerSettings
     # For production, you may want to run multiple workers:
     # deploy:

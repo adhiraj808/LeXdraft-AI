@@ -1,7 +1,9 @@
 """Pytest configuration and shared fixtures."""
 
+import httpx
 import pytest
 import asyncio
+from fastapi import Request
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from unittest.mock import AsyncMock, MagicMock
@@ -9,7 +11,11 @@ from unittest.mock import AsyncMock, MagicMock
 from app.db.postgres import Base, get_db
 from app.core.security import get_current_user
 from app.models.user import User
-from app.models import case  # noqa: F401 - must be imported so Base.metadata knows about Case/Draft
+import app.models  # noqa: F401 - must be imported so Base.metadata knows every table
+from app.core.config import settings
+from app.nlp.generator.config import SECTION_ORDER
+from app.nlp.generator.engine import get_engine
+from app.nlp.generator.generator import DraftResult
 import uuid
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
@@ -20,6 +26,24 @@ def event_loop():
     loop = asyncio.new_event_loop()
     yield loop
     loop.close()
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """No test may reach a real AI service or load a real model, whatever the developer's .env holds."""
+    for key in ("GROQ_API_KEY", "HF_API_TOKEN", "HUGGINGFACE_TOKEN", "LLM_API_KEY"):
+        monkeypatch.setattr(settings, key, "")
+    monkeypatch.setattr(settings, "MODEL_PROVIDER", "auto")
+    monkeypatch.setattr(settings, "ENABLE_LOCAL_LLM", False)
+    monkeypatch.setattr(settings, "ENABLE_RAG", False)
+
+    async def no_network(self, request):
+        raise httpx.ConnectError(f"tests may not reach {request.url.host}")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", no_network)
+    get_engine.cache_clear()
+    yield
+    get_engine.cache_clear()
 
 
 @pytest.fixture(scope="function")
@@ -84,17 +108,21 @@ async def client(test_engine, db_session, mock_user):
     import app.workers.case_worker as case_worker_module
     case_worker_module._arq_redis = mock_arq_redis
 
-    # Mock NLP pipeline (generator.model_label must be a plain string: process_case
-    # stores it in the Draft.model_used column)
     mock_nlp_pipeline = MagicMock()
     mock_nlp_pipeline._loaded = True
-    mock_nlp_pipeline.generator.model_label = "test-mock"
     mock_nlp_pipeline.process = AsyncMock(return_value={
         "preprocessed": {"cleaned": "test", "sentences": [], "tokens": [], "legal_sections": [], "word_count": 5, "sentence_count": 1},
         "entities": {"persons": [], "organizations": [], "dates": [], "statutes": [], "courts": [], "locations": [], "money": []},
         "classification": {"case_type": "Criminal", "confidence": 0.9, "probabilities": {}, "method": "keyword"},
         "context": {},
-        "draft_sections": {"title_block": "TITLE", "complaint_body": "BODY", "prayer": "PRAYER", "list_of_witnesses": "W", "list_of_documents": "D", "affidavit": "A", "evidence_affidavit": "E", "_generation_time": 1.0, "_full_text": "FULL"},
+        "draft": DraftResult(
+            sections={name: name.upper() for name in SECTION_ORDER},
+            sources={name: "template" for name in SECTION_ORDER},
+            model_used="template",
+            generation_time=1.0,
+            review_notes={"written_by": "template", "fallback_reason": "offline"},
+            to_confirm=["court name"],
+        ),
     })
     app.state.nlp_pipeline = mock_nlp_pipeline
 
@@ -105,7 +133,12 @@ async def client(test_engine, db_session, mock_user):
         test_engine, class_=AsyncSession, expire_on_commit=False
     )
     app.dependency_overrides[get_db] = lambda: db_session
-    app.dependency_overrides[get_current_user] = lambda: mock_user
+
+    def signed_in(request: Request) -> User:
+        request.state.user_id = mock_user.id  # as get_current_user does, for per-user rate limits
+        return mock_user
+
+    app.dependency_overrides[get_current_user] = signed_in
 
     # "localhost" is whitelisted by HostGuardMiddleware (see ALLOWED_HOSTS).
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as ac:

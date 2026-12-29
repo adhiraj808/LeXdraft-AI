@@ -11,7 +11,7 @@ class Case(Base):
     __tablename__ = "cases"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id"), nullable=False)
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id"), index=True, nullable=False)
 
     # Input fields
     title: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -22,6 +22,11 @@ class Case(Base):
     case_description: Mapped[str] = mapped_column(Text, nullable=False)
     sections_alleged: Mapped[str] = mapped_column(String(500), nullable=True)
     relief_sought: Mapped[str] = mapped_column(Text, nullable=True)
+
+    # Language of the draft ("en" or "hi"), whatever language the facts are in
+    draft_language: Mapped[str] = mapped_column(String(5), default="en", server_default="en")
+    # Engine id picked by the user (see app.services.ai_settings); None = the admin's default
+    engine: Mapped[str] = mapped_column(String(100), nullable=True)
 
     # NLP outputs
     case_type: Mapped[str] = mapped_column(String(100), nullable=True)
@@ -74,6 +79,10 @@ class Draft(Base):
     version: Mapped[int] = mapped_column(default=1)
     model_used: Mapped[str] = mapped_column(String(100), nullable=True)
     generation_time_seconds: Mapped[float] = mapped_column(Float, nullable=True)
+    # Who wrote the facts and why (see LegalDraftGenerator.generate_draft)
+    review_notes: Mapped[dict] = mapped_column(JSON, nullable=True)
+    # Facts the draft still marks as [TO BE CONFIRMED: ...]
+    to_complete: Mapped[list] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

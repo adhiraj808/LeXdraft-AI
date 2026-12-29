@@ -1,155 +1,154 @@
-"""Cloud LLM generation (Groq, HF, OpenAI-compatible)."""
+"""Cloud LLM calls (Groq, Hugging Face, any OpenAI-compatible endpoint)."""
 
 import asyncio
 import logging
+import re
 import time
-from typing import Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
 from app.core.config import settings
+from app.nlp.generator.telemetry import AICall, CallStatus, record_call, record_quota
 
 logger = logging.getLogger(__name__)
 
+Message = Dict[str, str]
+
+# Order in which providers are tried in automatic mode.
+PROVIDERS = ("groq", "hf", "openai")
+
+# Without internet the connection fails at once or hangs; do not keep the user waiting for it.
+CONNECT_TIMEOUT_SECONDS = 4.0
+# A free-tier per-minute limit that clears this soon is worth waiting for once.
+MAX_RATE_LIMIT_WAIT_SECONDS = 20.0
+
+_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|d|h|m|s)")
+_UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(value: Optional[str]) -> Optional[float]:
+    """'2m59.56s' (Groq's reset headers) or '7' (Retry-After) -> seconds."""
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        parts = _DURATION_RE.findall(value)
+        return sum(float(n) * _UNIT_SECONDS[unit] for n, unit in parts) if parts else None
+
+
+def read_quota(headers: httpx.Headers) -> Dict[str, Any]:
+    """The x-ratelimit-* headers. On Groq "requests" is counted per day and "tokens" per minute."""
+    quota: Dict[str, Any] = {}
+    for kind in ("requests", "tokens"):
+        limit, remaining = headers.get(f"x-ratelimit-limit-{kind}"), headers.get(f"x-ratelimit-remaining-{kind}")
+        if limit and remaining and limit.isdigit() and remaining.isdigit():
+            quota[kind] = {
+                "limit": int(limit),
+                "remaining": int(remaining),
+                "resets_in_seconds": parse_duration(headers.get(f"x-ratelimit-reset-{kind}")),
+            }
+    if quota:
+        quota["seen_at"] = datetime.now(timezone.utc).isoformat()
+    return quota
+
 
 class CloudGenerator:
-    """Generates legal drafts using cloud LLM providers."""
+    """Calls one provider at a time and remembers which ones are failing."""
 
-    def __init__(self):
-        self._failed_providers: Dict[str, float] = {}
-        self._failure_cooldown = settings.LLM_FAILURE_COOLDOWN_SECONDS
+    def __init__(self) -> None:
+        # provider -> (skip it until this monotonic time, why it failed)
+        self._down: Dict[str, Tuple[float, CallStatus]] = {}
 
-    def _mark_provider_failed(self, provider: str) -> None:
-        self._failed_providers[provider] = time.time()
-
-    def _is_provider_failed(self, provider: str) -> bool:
-        if provider not in self._failed_providers:
-            return False
-        return (time.time() - self._failed_providers[provider]) < self._failure_cooldown
-
-    def _cloud_usable(self) -> bool:
-        """Check if any cloud provider is available."""
-        return any(
-            not self._is_provider_failed(p)
-            for p in ["groq", "hf", "llm"]
-            if self._provider_has_credentials(p)
-        )
-
-    def _provider_has_credentials(self, provider: str) -> bool:
+    # ── Provider configuration ───────────────────────────────────────────────
+    @staticmethod
+    def endpoint(provider: str) -> Tuple[str, str, str]:
+        """(base URL, API key, default model)."""
         if provider == "groq":
-            return bool(settings.GROQ_API_KEY)
+            return "https://api.groq.com/openai/v1", settings.GROQ_API_KEY, settings.GROQ_MODEL
         if provider == "hf":
-            return bool(settings.HF_API_TOKEN or settings.HUGGINGFACE_TOKEN)
-        if provider == "llm":
-            return bool(settings.LLM_API_KEY and settings.LLM_BASE_URL)
-        return False
+            return settings.HF_BASE_URL, settings.HF_API_TOKEN or settings.HUGGINGFACE_TOKEN, settings.HF_MODEL
+        return settings.LLM_BASE_URL, settings.LLM_API_KEY, settings.LLM_MODEL
 
-    def _provider_order(self) -> List[str]:
-        """Return ordered list of available providers (respects MODEL_PROVIDER setting)."""
-        if settings.MODEL_PROVIDER == "groq":
-            return ["groq"] if self._provider_has_credentials("groq") else []
-        if settings.MODEL_PROVIDER == "hf":
-            return ["hf"] if self._provider_has_credentials("hf") else []
-        if settings.MODEL_PROVIDER == "openai":
-            return ["llm"] if self._provider_has_credentials("llm") else []
-        if settings.MODEL_PROVIDER == "local":
-            return []
-        if settings.MODEL_PROVIDER == "template":
-            return []
+    @classmethod
+    def configured(cls, provider: str) -> bool:
+        return all(cls.endpoint(provider))
 
-        # Auto mode: try all available
-        order = []
-        if self._provider_has_credentials("groq") and not self._is_provider_failed("groq"):
-            order.append("groq")
-        if self._provider_has_credentials("hf") and not self._is_provider_failed("hf"):
-            order.append("hf")
-        if self._provider_has_credentials("llm") and not self._is_provider_failed("llm"):
-            order.append("llm")
-        return order
+    def failure(self, provider: str) -> Optional[CallStatus]:
+        """Why the provider is being skipped right now, or None when it may be tried."""
+        until, status = self._down.get(provider, (0.0, "error"))
+        return status if time.monotonic() < until else None
 
-    async def _call_groq(self, prompt: str, max_tokens: int) -> Optional[str]:
-        if not settings.GROQ_API_KEY:
-            return None
+    def providers(self, first: str = "") -> List[str]:
+        """Usable providers, `first` (the chosen one) in front."""
+        order = sorted(PROVIDERS, key=lambda p: p != first)
+        return [p for p in order if self.configured(p) and not self.failure(p)]
+
+    # ── Calling ──────────────────────────────────────────────────────────────
+    async def call(self, provider: str, messages: List[Message], max_tokens: int, model: str = "") -> Optional[str]:
+        """One completion, or None on failure (the provider is then skipped for a while)."""
+        base_url, key, default_model = self.endpoint(provider)
+        model = model or default_model
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0.2,
+        }
+        if provider == "groq" and model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+            # Hidden reasoning counts against max_tokens; drafting from given facts needs little of it.
+            payload["reasoning_effort"] = "low"
+
+        started = time.monotonic()
+        status: CallStatus = "error"
+        retry_after: Optional[float] = None
+        tokens: Optional[int] = None
+        text = ""
         try:
-            async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
-                    json={
-                        "model": settings.GROQ_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.2,
-                    },
-                )
-                resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            logger.warning(f"Groq call failed: {e}")
-            self._mark_provider_failed("groq")
-            return None
+            timeout = httpx.Timeout(settings.LLM_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                for attempt in range(2):
+                    resp = await client.post(
+                        f"{base_url.rstrip('/')}/chat/completions",
+                        headers={"Authorization": f"Bearer {key}"},
+                        json=payload,
+                    )
+                    quota = read_quota(resp.headers)
+                    if quota:
+                        record_quota(provider, quota)
+                    if resp.status_code != 429:
+                        break
+                    retry_after = parse_duration(resp.headers.get("retry-after"))
+                    if attempt or retry_after is None or retry_after > MAX_RATE_LIMIT_WAIT_SECONDS:
+                        break
+                    await asyncio.sleep(retry_after)
+            if resp.status_code == 429:
+                status = "rate_limited"
+            elif resp.status_code == 200:
+                body = resp.json()
+                # Reasoning models can use up the budget on hidden thinking and return no content.
+                text = (body["choices"][0]["message"].get("content") or "").strip()
+                tokens = (body.get("usage") or {}).get("total_tokens")
+                status = "ok" if text else "error"
+            if status != "ok":
+                # Status only: the body can quote the user's case.
+                logger.warning(f"{provider} ({model}) returned HTTP {resp.status_code}, no text")
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            status = "offline"
+            logger.warning(f"{provider} is unreachable: {type(exc).__name__}")
+        except Exception as exc:
+            logger.warning(f"{provider} call failed: {type(exc).__name__}")
 
-    async def _call_hf(self, prompt: str, max_tokens: int) -> Optional[str]:
-        token = settings.HF_API_TOKEN or settings.HUGGINGFACE_TOKEN
-        if not token:
-            return None
-        try:
-            async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
-                resp = await client.post(
-                    f"{settings.HF_BASE_URL}/chat/completions",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json={
-                        "model": settings.HF_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.2,
-                    },
-                )
-                resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            logger.warning(f"HF call failed: {e}")
-            self._mark_provider_failed("hf")
-            return None
-
-    async def _call_llm(self, prompt: str, max_tokens: int) -> Optional[str]:
-        if not settings.LLM_API_KEY or not settings.LLM_BASE_URL:
-            return None
-        try:
-            async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
-                resp = await client.post(
-                    f"{settings.LLM_BASE_URL}/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
-                    json={
-                        "model": settings.LLM_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.2,
-                    },
-                )
-                resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            logger.warning(f"LLM call failed: {e}")
-            self._mark_provider_failed("llm")
-            return None
-
-    async def generate(self, prompt: str, max_tokens: int = 2048) -> Optional[str]:
-        """Try each available provider in order until one succeeds."""
-        for provider in self._provider_order():
-            if provider == "groq":
-                result = await self._call_groq(prompt, max_tokens)
-            elif provider == "hf":
-                result = await self._call_hf(prompt, max_tokens)
-            elif provider == "llm":
-                result = await self._call_llm(prompt, max_tokens)
-            else:
-                continue
-
-            if result:
-                return result
-
-            # Small delay between providers to avoid hammering
-            await asyncio.sleep(0.5)
-
+        record_call(
+            AICall("cloud", provider, model, status, int((time.monotonic() - started) * 1000), tokens)
+        )
+        if status == "ok":
+            self._down.pop(provider, None)
+            return text
+        cooldown = settings.LLM_FAILURE_COOLDOWN_SECONDS
+        if status == "rate_limited" and retry_after:
+            cooldown = max(cooldown, min(retry_after, 3600.0))
+        self._down[provider] = (time.monotonic() + cooldown, status)
         return None

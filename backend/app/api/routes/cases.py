@@ -1,18 +1,21 @@
 import asyncio
 import logging
+import re
 from typing import List
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
-from app.core.rate_limit import limiter
+from app.core.rate_limit import draft_limit
 from app.core.security import get_current_user
 from app.db.postgres import get_db
 from app.models.case import Case
 from app.models.user import User
+from app.nlp.language import detect_language
+from app.nlp.relevance import is_legally_relevant
 from app.schemas.case import (
     CaseListItem,
     CaseResponse,
@@ -42,7 +45,7 @@ def get_nlp(request: Request):
 
 
 @router.post("/submit", status_code=202)
-@limiter.limit(settings.RATE_LIMIT_DRAFTS)
+@draft_limit
 async def submit_case(
     request: Request,
     payload: CaseSubmit,
@@ -52,7 +55,7 @@ async def submit_case(
     service = CaseService(db)
     case = await service.create_case(payload, current_user)
     # Enqueue for background processing via Arq
-    job_id = await service.enqueue_processing(case.id, strict=False)
+    job_id = await service.enqueue_processing(case.id)
     return {
         "id": case.id,
         "title": case.title,
@@ -64,7 +67,7 @@ async def submit_case(
 
 
 @router.post("/prompt", status_code=202)
-@limiter.limit(settings.RATE_LIMIT_DRAFTS)
+@draft_limit
 async def submit_case_prompt(
     request: Request,
     payload: PromptSubmit,
@@ -73,10 +76,7 @@ async def submit_case_prompt(
 ):
     service = CaseService(db)
     
-    # First, check if the prompt is legally relevant
-    is_legal = await service._is_legally_relevant(payload.prompt)
-    
-    if not is_legal:
+    if not is_legally_relevant(payload.prompt):
         # Non-legal query: return a polite, helpful response (not an error)
         return JSONResponse(
             status_code=200,
@@ -85,9 +85,7 @@ async def submit_case_prompt(
                 "message": (
                     "I can only help with legal matters such as drafting legal documents, "
                     "understanding legal procedures, or answering legal questions. "
-                    "Your question about programming concepts is outside my scope. "
-                    "For programming help, I'd recommend checking documentation, tutorials, "
-                    "or programming-focused forums."
+                    "Describe a dispute or legal issue and I can draft it for you, for example:"
                 ),
                 "suggestions": [
                     "Cheque bounce case under Section 138 NI Act",
@@ -101,12 +99,13 @@ async def submit_case_prompt(
         )
     
     # Legal prompt - proceed with case creation
-    service = CaseService(db)
-    case = await service.create_case_from_prompt(payload.prompt, current_user)
+    case = await service.create_case_from_prompt(
+        payload.prompt, current_user, language=payload.language, engine=payload.engine
+    )
     
     # Check if the extracted information is sufficient for a complete draft
     missing_info = await _check_missing_info(case)
-    job_id = await service.enqueue_processing(case.id, strict=True)
+    job_id = await service.enqueue_processing(case.id)
     
     response = {
         "id": case.id,
@@ -114,6 +113,7 @@ async def submit_case_prompt(
         "status": case.status,
         "created_at": case.created_at.isoformat(),
         "job_id": job_id,
+        "input_language": detect_language(payload.prompt),
         "message": "Prompt received. AI is extracting details and generating your draft.",
     }
     
@@ -168,7 +168,7 @@ async def get_case(
 
 
 @router.post("/{case_id}/regenerate")
-@limiter.limit(settings.RATE_LIMIT_DRAFTS)
+@draft_limit
 async def regenerate_section(
     request: Request,
     case_id: str,
@@ -187,7 +187,7 @@ async def regenerate_section(
             raise HTTPException(status_code=404, detail="Case not found")
         case.status = "pending"
         await db.commit()
-        job_id = await service.enqueue_processing(case.id, strict=False)
+        job_id = await service.enqueue_processing(case.id)
         return JSONResponse(
             status_code=202,
             content={
@@ -239,19 +239,16 @@ async def export_pdf(
 
     is_pdf = content[:4] == b"%PDF"
     media_type = "application/pdf" if is_pdf else "text/html"
-    # Sanitize case title for filename (remove special chars, limit length)
-    safe_title = "".join(c for c in case.title if c.isalnum() or c in (" ", "-", "_")).strip()
-    safe_title = safe_title.replace(" ", "_")[:50] or "draft"
-    filename = (
-        f"legal_draft_{safe_title}.pdf"
-        if is_pdf
-        else f"legal_draft_{safe_title}.html"
-    )
-
+    # A header may only hold ASCII, so a Hindi title goes in the encoded `filename*` (RFC 6266).
+    title = re.sub(r'[\\/:*?"<>|\s]+', "_", case.title).strip("._")[:50] or "draft"
+    extension = "pdf" if is_pdf else "html"
+    encoded = quote(f"legal_draft_{title}.{extension}")
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f"attachment; filename=\"legal_draft_{case.id[:8]}.{extension}\"; filename*=UTF-8''{encoded}"
+        },
     )
 
 

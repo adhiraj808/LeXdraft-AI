@@ -22,12 +22,27 @@ MAX_DESCRIPTION_CHARS = 20_000
 MAX_RELIEF_CHARS = 5_000
 MAX_CONTEXT_CHARS = 2_000
 
+# Same names as CASE_TYPE_CONFIG in app/nlp/generator/config.py.
+CaseType = Literal[
+    "Criminal",
+    "Civil",
+    "Family Law",
+    "Labour / Employment",
+    "Constitutional",
+    "Property Dispute",
+]
+
+
+DraftLanguage = Literal["en", "hi"]
+
 
 class CaseSubmit(BaseModel):
     # Strip first, then apply the length limits (30 spaces must not count as a description).
     model_config = ConfigDict(str_strip_whitespace=True)
 
     title: str = Field(..., min_length=5, max_length=500)
+    # Chosen by the user. When omitted, the classifier decides from the description.
+    case_type: Optional[CaseType] = None
     jurisdiction: Optional[str] = Field(default=None, max_length=200)
     petitioner_name: Optional[str] = Field(default=None, max_length=300)
     respondent_name: Optional[str] = Field(default=None, max_length=300)
@@ -35,6 +50,10 @@ class CaseSubmit(BaseModel):
     case_description: str = Field(..., min_length=30, max_length=MAX_DESCRIPTION_CHARS)
     sections_alleged: Optional[str] = Field(default=None, max_length=500)
     relief_sought: Optional[str] = Field(default=None, max_length=MAX_RELIEF_CHARS)
+    # Language of the draft. The facts may be in English, Hindi or Hinglish either way.
+    language: DraftLanguage = "en"
+    # Engine id from GET /ai/engines; None = the default set by the admin.
+    engine: Optional[str] = Field(default=None, max_length=100)
 
     @field_validator(
         "jurisdiction",
@@ -78,6 +97,8 @@ class DraftResponse(BaseModel):
     version: int
     model_used: Optional[str]
     generation_time_seconds: Optional[float]
+    review_notes: Optional[Dict[str, Any]] = None
+    to_complete: Optional[List[str]] = None
     created_at: datetime
     updated_at: datetime
 
@@ -101,6 +122,8 @@ class CaseResponse(BaseModel):
     # Phase 1
     raw_prompt: Optional[str] = None
     fact_sheet: Optional[Dict[str, Any]] = None
+    draft_language: str = "en"
+    engine: Optional[str] = None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -143,3 +166,5 @@ class PromptSubmit(BaseModel):
     prompt: str = Field(
         ..., min_length=30, max_length=6000, description="Free-form case narrative"
     )
+    language: DraftLanguage = "en"
+    engine: Optional[str] = Field(default=None, max_length=100)

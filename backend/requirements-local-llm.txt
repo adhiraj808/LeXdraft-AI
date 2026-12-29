@@ -1,6 +1,8 @@
-# Optional local LLM (llama-cpp-python) — only needed if you enable
-# ENABLE_LOCAL_LLM=true in .env (local GGUF generation instead of a cloud LLM).
-# ~1 GB RAM once loaded, and a slow C++ build on first install.
-# Install with:  pip install -r requirements.txt -r requirements-local-llm.txt
-
-llama-cpp-python>=0.2.76
+# Runtime of the offline model (used when there is no internet).
+#   pip install -r requirements.txt -r requirements-local-llm.txt
+# The model file is separate: see "Offline model" in the README.
+# Prebuilt CPU wheels for Windows, Linux and macOS, so no C++ compiler is needed.
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+--only-binary llama-cpp-python
+# Pinned on purpose: some versions (0.3.38, for example) are built for AVX-512 and crash on processors without it.
+llama-cpp-python==0.3.36

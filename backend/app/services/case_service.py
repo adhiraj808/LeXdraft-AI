@@ -2,9 +2,10 @@
 
 import asyncio
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
@@ -16,38 +17,29 @@ from app.db.redis_client import (
     cache_case_data,
     cache_draft,
     delete_case_cache,
-    get_draft,
     publish_progress,
     update_case_status,
 )
 from app.models.case import Case, Draft
 from app.models.user import User
+from app.nlp.extractor import extract_case_fields
+from app.nlp.generator.engine import EngineChoice, get_engine
+from app.nlp.generator.generator import DraftResult
+from app.nlp.generator.telemetry import collect_calls
+from app.nlp.relevance import is_legally_relevant
 from app.schemas.case import (
     MAX_RELIEF_CHARS,
     SECTION_NAMES,
     CaseSubmit,
 )
+from app.services.ai_settings import load_ai_settings
+from app.services.usage_service import record_usage
 
 logger = logging.getLogger(__name__)
 
 # How many drafts may run the NLP pipeline at the same time (memory and LLM rate limits).
 # This is now controlled by Arq worker's max_jobs setting.
 _processing_semaphore = asyncio.Semaphore(max(1, settings.MAX_CONCURRENT_DRAFTS))
-
-
-def _model_name(nlp_pipeline) -> str:
-    """Human-readable label for which generator produced a draft."""
-    gen = getattr(nlp_pipeline, "generator", None)
-    if gen is None:
-        return "unknown"
-    label = getattr(gen, "model_label", None)
-    if label:
-        return label
-    if getattr(gen, "_provider", None):
-        return gen._provider
-    if getattr(gen, "use_model", False):
-        return "local-llm"
-    return "template"
 
 
 def _clip(value: Any, limit: int) -> Optional[str]:
@@ -96,79 +88,13 @@ class CaseService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    # Legal relevance keywords for quick filtering (expanded for better coverage)
-    _LEGAL_KEYWORDS = {
-        # Case types & actions
-        "case", "suit", "petition", "complaint", "fir", "lawsuit", "litigation",
-        "divorce", "custody", "maintenance", "alimony", "dowry", "marriage",
-        "cheque", "bounce", "fraud", "theft", "assault", "murder", "rape",
-        "contract", "breach", "agreement", "injunction", "specific performance",
-        "property", "land", "possession", "eviction", "tenant", "landlord",
-        "employment", "termination", "wages", "salary", "reinstatement",
-        "writ", "mandamus", "certiorari", "habeas corpus", "pil", "fundamental rights",
-        "consumer", "refund", "defective", "service deficiency",
-        "arbitration", "mediation", "settlement", "decree", "order", "judgment",
-        "bail", "anticipatory bail", "arrest", "police", "police station",
-        "section", "ipc", "crpc", "cpc", "act", "statute", "act",
-        "notice", "legal notice", "demand notice", "lawyer", "advocate",
-        "court", "tribunal", "forum", "commission", "authority",
-        "damages", "compensation", "relief", "remedy", "prayer",
-        "affidavit", "evidence", "witness", "document", "proof",
-        "plaintiff", "defendant", "petitioner", "respondent", "complainant",
-        "accused", "appellant", "respondent", "plaintiff", "defendant",
-        # Additional keywords for better coverage
-        "filed", "against", "allegation", "fake", "false", "fake", "accusation",
-        "harassment", "violence", "abuse", "threat", "threatening",
-        "divorce", "separation", "annulment", "restitution", "conjugal",
-        "maintenance", "child support", "visitation", "guardianship",
-        "adoption", "inheritance", "will", "probate", "succession",
-        "partition", "title", "deed", "sale deed", "gift deed", "lease",
-        "rent", "eviction", "ejectment", "trespass", "nuisance",
-        "defamation", "libel", "slander", "privacy", "reputation",
-        "cheque", "bounce", "dishonour", "ni act", "138", "negotiable",
-        "contract", "breach", "specific performance", "damages",
-        "injunction", "stay", "interim", "temporary", "permanent",
-        "appeal", "revision", "review", "execution", "decree",
-        "warrant", "summons", "notice", "legal notice", "demand notice",
-        "advocate", "lawyer", "counsel", "victim", "accused", "accuser",
-    }
-
-    async def _is_legally_relevant(self, prompt: str) -> bool:
-        """Quick heuristic check if prompt appears to be a legal matter."""
-        if not prompt or len(prompt.strip()) < 10:
-            return False
-        
-        prompt_lower = prompt.lower()
-        
-        # Quick keyword check - at least 1 legal keyword (lowered from 2 for better coverage)
-        matches = sum(1 for kw in self._LEGAL_KEYWORDS if kw in prompt_lower)
-        if matches >= 1:
-            return True
-        
-        # Check for legal patterns (section numbers, court names, etc.)
-        import re
-        if re.search(r'\bsection\s+\d+', prompt_lower):
-            return True
-        if re.search(r'\b(court|tribunal|forum)\b', prompt_lower):
-            return True
-        if re.search(r'\b(vs|versus|vs\.)\b', prompt_lower):
-            return True
-        if re.search(r'\b(ipc|crpc|cpc|hmva|dv act|ni act)\b', prompt_lower):
-            return True
-        # Additional patterns for common legal phrases
-        if re.search(r'\b(filed|against|allegation|accused|accused|victim)\b', prompt_lower):
-            return True
-        if re.search(r'\b(domestic\s+violence|dv act|protection\s+order)\b', prompt_lower):
-            return True
-        
-        return False
-
     async def create_case(self, payload: CaseSubmit, user: User) -> Case:
         """Create a new case record and cache the input in Redis."""
         case = Case(
             id=str(uuid.uuid4()),
             user_id=user.id,
             title=payload.title,
+            case_type=payload.case_type,
             jurisdiction=payload.jurisdiction,
             petitioner_name=payload.petitioner_name,
             respondent_name=payload.respondent_name,
@@ -176,6 +102,8 @@ class CaseService:
             case_description=payload.case_description,
             sections_alleged=payload.sections_alleged,
             relief_sought=payload.relief_sought,
+            draft_language=payload.language,
+            engine=payload.engine,
             status="pending",
         )
         self.db.add(case)
@@ -198,17 +126,16 @@ class CaseService:
         )
         return case
 
-    async def create_case_from_prompt(self, prompt: str, user: User) -> Case:
+    async def create_case_from_prompt(
+        self, prompt: str, user: User, language: str = "en", engine: Optional[str] = None
+    ) -> Case:
         """Create a case from a free-form prompt using LLM field extraction.
 
         Stores the raw prompt and the structured FactSheet for later use by
         the generator and validator.
         """
-        from app.nlp.extractor import extract_case_fields
-        from app.nlp.pipeline import NLPPipeline
-
         # First, check if the prompt is legally relevant
-        if not await self._is_legally_relevant(prompt):
+        if not is_legally_relevant(prompt):
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -218,30 +145,14 @@ class CaseService:
                 )
             )
 
-        from app.nlp.extractor import extract_case_fields
-        from app.nlp.pipeline import NLPPipeline
+        choice = (await load_ai_settings(self.db)).choice(engine)
+        # "Local model" and "Template only" promise that nothing leaves this server: patterns only.
+        fact_sheet = await extract_case_fields(prompt, get_engine().cloud if choice.mode == "auto" else None)
 
-        # Get NER entities for the fallback builder
-        entities = {}
-        try:
-            # This is a lightweight call; the full pipeline loads heavy components lazily
-            nlp = NLPPipeline()
-            await nlp.wait_until_loaded(timeout=10.0)
-            if nlp.nlp:
-                # Reuse the extractor's grounding if spaCy is available
-                text = prompt
-                if nlp.ner:
-                    entities = nlp.ner.extract(text)
-        except Exception:
-            # Best effort — entities just improve the deterministic fallback
-            pass
-
-        fact_sheet = await asyncio.to_thread(extract_case_fields, prompt, entities)
-
-        # Build the display fields from the FactSheet
-        parties = fact_sheet.parties
-        petitioner = parties[0].name if len(parties) > 0 else None
-        respondent = parties[1].name if len(parties) > 1 else None
+        # Build the display fields from the FactSheet ("[Party 1]" placeholders are not names)
+        parties = [party for party in fact_sheet.parties if party.status != "MISSING"]
+        petitioner = next((p.name for p in parties if p.role != "defendant"), None)
+        respondent = next((p.name for p in parties if p.name != petitioner), None)
 
         # Use the original prompt as description if extraction produced nothing usable
         description = fact_sheet.raw_prompt
@@ -262,6 +173,8 @@ class CaseService:
                 500
             ),
             relief_sought=_clip(", ".join(r.value for r in fact_sheet.relief_sought if r.provided()), MAX_RELIEF_CHARS),
+            language=language,
+            engine=engine,
         )
         case = await self.create_case(payload, user)
 
@@ -273,13 +186,32 @@ class CaseService:
 
         return case
 
-    async def process_case(
-        self, case_id: str, nlp_pipeline, strict: bool = False
-    ) -> Case:
+    async def _engine_choice(self, case: Case) -> EngineChoice:
+        return (await load_ai_settings(self.db)).choice(case.engine)
+
+    @staticmethod
+    def _case_input(case: Case, choice: EngineChoice) -> Dict[str, Any]:
+        """What the NLP pipeline gets to see of a case."""
+        return {
+            "title": case.title,
+            "case_description": case.case_description,
+            "petitioner_name": case.petitioner_name,
+            "respondent_name": case.respondent_name,
+            "incident_date": case.incident_date,
+            "jurisdiction": case.jurisdiction,
+            "sections_alleged": case.sections_alleged,
+            "relief_sought": case.relief_sought,
+            "case_type": case.case_type,
+            "case_type_confidence": case.case_type_confidence,
+            "draft_language": case.draft_language,
+            "engine": choice,
+            "parties_guessed": any(p.get("status") == "INFERRED" for p in (case.fact_sheet or {}).get("parties", [])),
+        }
+
+    async def process_case(self, case_id: str, nlp_pipeline) -> Case:
         """Run the NLP pipeline on a case and persist results.
 
-        strict=True (AI-chat flow): no template fallback - if the model
-        can't generate, the case is marked 'failed' and no draft is stored.
+        There is always a draft at the end: cloud AI, else the local model, else the template.
         """
         # Limit concurrent draft generation to control memory usage
         async with _processing_semaphore:
@@ -289,27 +221,16 @@ class CaseService:
                 raise ValueError(f"Case {case_id} not found")
 
             try:
+                case_input = self._case_input(case, await self._engine_choice(case))
                 case.status = "processing"
                 await self.db.commit()
                 await update_case_status(case_id, "processing")
                 await publish_progress(case_id, "preprocessing")
 
-                case_input = {
-                    "title": case.title,
-                    "case_description": case.case_description,
-                    "petitioner_name": case.petitioner_name,
-                    "respondent_name": case.respondent_name,
-                    "incident_date": case.incident_date,
-                    "jurisdiction": case.jurisdiction,
-                    "relief_sought": case.relief_sought,
-                    # Phase 1: pass FactSheet and raw_prompt
-                    "raw_prompt": case.raw_prompt,
-                    "fact_sheet": case.fact_sheet,
-                }
-
                 # Run full NLP pipeline (no DB connection is held while this runs: the commit
                 # above released it).
-                pipeline_result = await nlp_pipeline.process(case_input, strict=strict)
+                with collect_calls() as log:
+                    pipeline_result = await nlp_pipeline.process(case_input)
 
                 await publish_progress(case_id, "saving_results")
 
@@ -320,13 +241,16 @@ class CaseService:
                 case.extracted_entities = pipeline_result["entities"]
                 case.status = "completed"
 
-                draft_sections = pipeline_result["draft_sections"]
-                gen_time = draft_sections.pop("_generation_time", None)
-                full_text = draft_sections.pop("_full_text", None)
-                # What actually wrote the text (an LLM, a template, or a mix) - not just what is configured.
-                model_used = (
-                    draft_sections.pop("_model_used", None) or _model_name(nlp_pipeline)
-                )[:100]
+                draft: DraftResult = pipeline_result["draft"]
+                values = {
+                    "sections": {**draft.sections, "_section_sources": draft.sources},
+                    "full_text": draft.full_text,
+                    "generation_time_seconds": draft.generation_time,
+                    # What actually wrote the text (an LLM, a template, or a mix) - not just what is configured.
+                    "model_used": draft.model_used[:100],
+                    "review_notes": draft.review_notes,
+                    "to_complete": draft.to_confirm,
+                }
 
                 # Upsert draft
                 draft_result = await self.db.execute(
@@ -335,22 +259,11 @@ class CaseService:
                 existing_draft = draft_result.scalar_one_or_none()
 
                 if existing_draft:
-                    existing_draft.sections = draft_sections
-                    existing_draft.full_text = full_text
+                    for name, value in values.items():
+                        setattr(existing_draft, name, value)
                     existing_draft.version += 1
-                    existing_draft.generation_time_seconds = gen_time
-                    existing_draft.model_used = model_used
                 else:
-                    self.db.add(
-                        Draft(
-                            case_id=case_id,
-                            sections=draft_sections,
-                            full_text=full_text,
-                            version=1,
-                            model_used=model_used,
-                            generation_time_seconds=gen_time,
-                        )
-                    )
+                    self.db.add(Draft(case_id=case_id, version=1, **values))
 
                 await self.db.commit()
                 await self.db.refresh(case)
@@ -358,14 +271,16 @@ class CaseService:
                 # Cache draft in Redis (best-effort - a cache outage must not fail a finished draft)
                 await cache_draft(
                     case_id,
-                    {
-                        "sections": draft_sections,
-                        "full_text": full_text,
-                    },
+                    {"sections": values["sections"], "full_text": values["full_text"]},
                 )
                 await update_case_status(case_id, "completed")
                 await publish_progress(case_id, "completed")
 
+                user_id, language = case.user_id, case.draft_language
+                await record_usage(
+                    self.db, log, task="draft", user_id=user_id, source=draft.sources["complaint_body"],
+                    latency_ms=int(draft.generation_time * 1000), language=language,
+                )  # fmt: skip
                 return case
 
             except Exception:
@@ -455,78 +370,52 @@ class CaseService:
                 "version": regenerated.draft.version,
             }
 
-        case_input = {
-            "title": case.title,
-            "case_description": case.case_description,
-            "petitioner_name": case.petitioner_name,
-            "respondent_name": case.respondent_name,
-            "incident_date": case.incident_date,
-            "jurisdiction": case.jurisdiction,
-            "relief_sought": case.relief_sought,
-        }
+        if not case.draft:
+            raise ValueError("There is no draft to change yet")
 
-        new_content = await nlp_pipeline.regenerate_section(
-            section=section,
-            case_input=case_input,
-            entities=case.extracted_entities or {},
-            classification={"case_type": case.case_type or "Civil"},
-            additional_context=additional_context,
-        )
-
-        # Update draft
-        if case.draft:
-            sections = dict(case.draft.sections)
-            sections[section] = new_content
-            case.draft.sections = sections
-            case.draft.version += 1
-            await self.db.commit()
-
-            # Update cache
-            cached = await get_draft(case_id) or {}
-            cached_sections = cached.get("sections", {})
-            cached_sections[section] = new_content
-            await cache_draft(
-                case_id,
-                {"sections": cached_sections, "full_text": cached.get("full_text", "")},
+        user_id, language = case.user_id, case.draft_language
+        case_input = self._case_input(case, await self._engine_choice(case))
+        started = time.monotonic()
+        with collect_calls() as log:
+            result = await nlp_pipeline.regenerate_section(
+                section=section,
+                case_input=case_input,
+                entities=case.extracted_entities or {},
+                classification={"case_type": case.case_type or "Civil"},
+                current_text=(case.draft.sections or {}).get(section, ""),
+                instruction=additional_context or "",
             )
 
-        return {"section": section, "content": new_content}
+        if result.instruction_applied:
+            sections = {**case.draft.sections, section: result.text}
+            sections["_section_sources"] = {**(sections.get("_section_sources") or {}), section: result.source}
+            case.draft.sections = sections
+            case.draft.full_text = "\n\n".join(sections[name] for name in SECTION_NAMES if sections.get(name))
+            case.draft.version += 1
+            await self.db.commit()
+            await cache_draft(case_id, {"sections": sections, "full_text": case.draft.full_text})
+
+        if log.calls:  # filling in the fixed format again is not worth a line in the statistics
+            await record_usage(
+                self.db, log, task="draft", user_id=user_id, source=result.source,
+                latency_ms=int((time.monotonic() - started) * 1000), language=language,
+            )  # fmt: skip
+        return {
+            "section": section,
+            "content": result.text,
+            "written_by": result.source,
+            "instruction_applied": result.instruction_applied,
+        }
 
     # ─── Arq Job Integration ───
 
-    async def enqueue_processing(self, case_id: str, strict: bool = False) -> str:
-        """
-        Enqueue a case for background processing via Arq.
-        
-        Returns the Arq job ID.
-        """
+    async def enqueue_processing(self, case_id: str) -> str:
+        """Queue a case for drafting. Returns the job ID."""
         # Import here to avoid circular imports
         from app.workers.case_worker import enqueue_case_processing
+
         return await enqueue_case_processing(case_id)
 
-    async def process_case_background(self, case_id: str, strict: bool = False) -> dict:
-        """
-        Process a case in the background (called by Arq worker).
-        
-        This method runs in a separate worker process with its own DB session.
-        """
-        from app.db.postgres import get_async_engine, get_async_session_maker
-        from app.nlp.pipeline import get_nlp
-        
-        engine = get_async_engine()
-        async_session = get_async_session_maker(engine)
-        nlp_pipeline = await get_nlp()
-        
-        async with async_session() as db:
-            service = CaseService(db)
-            try:
-                await service.process_case(case_id, nlp_pipeline, strict=strict)
-                return {"status": "success", "case_id": case_id}
-            except Exception as e:
-                logger.error(f"Background processing failed for case {case_id}: {e}", exc_info=True)
-                await service._mark_failed(case_id)
-                return {"status": "failed", "case_id": case_id, "error": str(e)}
-
-    async def mark_case_failed(self, case_id: str, error: str) -> None:
+    async def mark_case_failed(self, case_id: str) -> None:
         """Mark a case as failed (for use by Arq worker)."""
         await self._mark_failed(case_id)

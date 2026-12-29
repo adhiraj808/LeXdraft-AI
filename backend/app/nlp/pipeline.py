@@ -5,7 +5,8 @@ Input text → preprocess → NER → classify → RAG retrieve → generate dra
 
 import asyncio
 import logging
-from typing import Dict, Optional
+import re
+from typing import Dict, List, Optional, Tuple
 
 try:
     import spacy
@@ -14,14 +15,65 @@ except ImportError:
 
 from app.core.config import settings
 from app.nlp.classifier import CaseClassifier
-from app.nlp.extractor import extract_case_fields
+from app.nlp.fact_sheet import normalize_amount_inr
 from app.nlp.generator import LegalDraftGenerator
+from app.nlp.generator.engine import EngineChoice
+from app.nlp.generator.generator import SectionResult
+from app.nlp.generator.template import PARTICULARS_HEADING
+from app.nlp.language import amounts_in, detect_language, event_dates, format_date, format_inr, monthly_amounts, named_parties, with_gloss
 from app.nlp.mock_spacy import MockNLP
 from app.nlp.ner import LegalNERExtractor
+from app.nlp.parties import sides
 from app.nlp.preprocessor import LegalTextPreprocessor
 from app.nlp.retriever import LegalRAGRetriever
 
 logger = logging.getLogger(__name__)
+
+_COURT_RE = re.compile(r"\b(?:courts?|tribunal|forum|commission|bench)\b", re.IGNORECASE)
+
+
+def _split_jurisdiction(jurisdiction: Optional[str]) -> Tuple[str, str]:
+    """'Guntur District Court, Guntur, Andhra Pradesh' -> (court, place). Either may be ''."""
+    parts = [part.strip() for part in (jurisdiction or "").split(",") if part.strip()]
+    court = next((part for part in parts if _COURT_RE.search(part)), "")
+    return court, ", ".join(part for part in parts if part != court)
+
+
+def _merge_statutes(stated: Optional[str], detected: List[str]) -> List[str]:
+    """What the user typed first, then statutes found in the text that it does not already cover."""
+    merged = [stated.strip()] if stated and stated.strip() else []
+    for statute in sorted(set(detected), key=lambda s: (-len(s), s)):
+        if not any(re.search(rf"\b{re.escape(statute)}(?!\w)", known, re.IGNORECASE) for known in merged):
+            merged.append(statute)
+    return merged
+
+
+def _event_date(description: str) -> str:
+    """The day of the dispute, when the facts leave no doubt which day that is."""
+    dates = event_dates(description.partition(PARTICULARS_HEADING)[0])
+    return format_date(dates[0]) if len(dates) == 1 else ""
+
+
+def _claim_amount(relief: str, amounts_in_facts: List[str], description: str = "") -> str:
+    """The amount in dispute as 'Rs. X', or '' when none or several different ones are mentioned.
+
+    With several amounts there is no telling which one is claimed, so the draft asks instead of guessing.
+    """
+    rates = monthly_amounts(f"{relief}\n{description}")
+    in_relief = [m for pattern in LegalNERExtractor.MONEY_PATTERNS for m in re.findall(pattern, relief, re.IGNORECASE)]
+    by_value: Dict[int, str] = {}
+    for text in sorted(in_relief or amounts_in_facts):
+        value = normalize_amount_inr(text)
+        if value and value not in rates:
+            by_value.setdefault(value, text)
+    if not by_value:
+        # Amounts written the Hindi way: "50 hazaar", "पांच लाख रुपये".
+        spoken = [value for value in amounts_in(relief) or amounts_in(description) if value not in rates]
+        return format_inr(spoken[0]) if len(spoken) == 1 else ""
+    if len(by_value) != 1:
+        return ""
+    amount = next(iter(by_value.values()))
+    return "Rs. " + re.sub(r"^(?:Rs\.?|INR|₹)\s*", "", amount.strip(), flags=re.IGNORECASE)
 
 
 class NLPPipeline:
@@ -72,11 +124,8 @@ class NLPPipeline:
         except Exception as e:
             logger.warning(f"Failed to load classifier: {e}")
 
+        # The local model inside it is loaded on first use.
         self.generator = LegalDraftGenerator()
-        try:
-            await self.generator.load()
-        except Exception as e:
-            logger.warning(f"Failed to load generator: {e}")
 
         # RAG (ChromaDB + embeddings) is heavy: it is created now but only *loaded* on
         # first use, unless RAG_EAGER_LOAD=true.
@@ -103,6 +152,19 @@ class NLPPipeline:
                 pass
         return self._loaded
 
+    def _extract_entities(self, text: str, doc=None) -> Dict:
+        """Entities of the facts, whatever language they are written in."""
+        cleaned = self.preprocessor.clean_text(text)
+        doc = doc if doc is not None else self.nlp(cleaned)
+        entities = self.ner.extract(cleaned, doc)
+        if detect_language(text) != "en":
+            # The English model labels random Hindi words as names. Use only what the text says outright.
+            entities["persons"] = [name for name in named_parties(text) if name]
+            entities["organizations"] = []
+            entities["locations"] = []
+        entities["money"] = entities["money"] or [format_inr(value) for value in amounts_in(text)]
+        return entities
+
     def _build_generation_context(
         self,
         case_input: Dict,
@@ -111,75 +173,52 @@ class NLPPipeline:
         classification: Dict,
         rag_context: str = "",
     ) -> Dict:
-        """Build the generation context from FactSheet (preferred) or legacy fields."""
-        # Phase 1: Prefer FactSheet when available
-        fact_sheet = case_input.get("fact_sheet")
+        """Everything the generator may use.
 
-        if fact_sheet and isinstance(fact_sheet, dict):
-            # Convert dict back to FactSheet-like access
-            fs = fact_sheet
-            parties = fs.get("parties", [])
-
-            # relief_sought is now a list of FactField objects
-            relief_items = fs.get("relief_sought", [])
-            relief_text = ""
-            if relief_items:
-                relief_vals = [r.get("value") for r in relief_items if r.get("value")]
-                relief_text = "; ".join(relief_vals)
-
-            return {
-                "case_type": classification["case_type"],
-                "petitioner": parties[0].get("name") if parties else case_input.get("petitioner_name", "Petitioner"),
-                "respondent": parties[1].get("name") if len(parties) > 1 else case_input.get("respondent_name", "Respondent"),
-                "court": entities.get("courts", [None])[0]
-                or f"Hon'ble {case_input.get('jurisdiction') or 'High Court'}",
-                "description": preprocessed["cleaned"],
-                "statutes": list(dict.fromkeys(
-                    fs.get("statutes_cited_by_user", []) + preprocessed.get("legal_sections", [])
-                )),
-                "dates": fs.get("notice_dates", []),
-                "incident_date": fs.get("incident_date", {}).get("value") or case_input.get("incident_date") or "the relevant date",
-                "location": fs.get("place", {}).get("value") or case_input.get("jurisdiction") or "India",
-                "relief_sought": relief_text or case_input.get("relief_sought") or "appropriate relief as deemed fit",
-                "money": entities.get("money", []),
-                "rag_context": rag_context,
-                # FactSheet fields for the generator
-                "contract_date": fs.get("contract_date", {}).get("value"),
-                "delivery_date": fs.get("delivery_date", {}).get("value"),
-                "contract_value": fs.get("contract_value", {}).get("value"),
-                "damages_claimed": fs.get("damages_claimed", {}).get("value"),
-                "claim_type": fs.get("claim_type", {}).get("value"),  # enum value
-                "claim_type_raw": fs.get("claim_type_raw", {}).get("value"),
-                "has_arbitration_clause": fs.get("has_arbitration_clause", {}).get("value"),
-                "raw_prompt": case_input.get("raw_prompt"),
-                "fact_sheet": fs,
-            }
-
-        # Legacy fallback
-        locations = entities.get("locations", [])
+        What the user entered always wins over what was detected in the text. Unknown facts stay
+        empty: the generator writes a [TO BE CONFIRMED: ...] marker for them.
+        """
+        description = preprocessed["original"]
+        # spaCy takes "01/08/2023" for a place now and then.
+        locations = [place for place in entities.get("locations", []) if not re.search(r"\d", place)]
         courts = entities.get("courts", [])
-        persons = entities.get("persons", [])
-        jurisdiction = case_input.get("jurisdiction") or "India"
+        court, place = _split_jurisdiction(case_input.get("jurisdiction"))
+        petitioner = case_input.get("petitioner_name") or ""
+        respondent = case_input.get("respondent_name") or ""
+        stated_petitioner, stated_respondent = named_parties(description)
+        petitioner = petitioner or stated_petitioner or ""
+        respondent = respondent or stated_respondent or ""
+        parties_guessed = bool(case_input.get("parties_guessed"))
+        if not (petitioner and respondent):
+            told_petitioner, told_respondent = sides(description)
+            if not petitioner and told_petitioner and told_petitioner != respondent:
+                petitioner, parties_guessed = told_petitioner, True
+            if not respondent and told_respondent and told_respondent != petitioner:
+                respondent, parties_guessed = told_respondent, True
+        relief = case_input.get("relief_sought") or ""
 
         return {
             "case_type": classification["case_type"],
-            "petitioner": case_input.get("petitioner_name")
-            or (persons[0] if persons else "Petitioner"),
-            "respondent": case_input.get("respondent_name")
-            or (persons[1] if len(persons) > 1 else "Respondent"),
-            "court": courts[0]
-            if courts
-            else f"Hon'ble {jurisdiction if jurisdiction != 'India' else 'High Court'}",
-            "description": preprocessed["cleaned"],
-            "statutes": entities.get("statutes", [])
-            + preprocessed.get("legal_sections", []),
+            "petitioner_name": petitioner,
+            "respondent_name": respondent,
+            # True when the text does not say outright who is on which side.
+            "parties_guessed": parties_guessed,
+            "court": court or (courts[0] if courts else ""),
+            "location": place or (locations[0] if locations else ""),
+            # Not "cleaned": that strips line breaks and every non-ASCII letter (all Hindi text).
+            "description": description,
+            "statutes": _merge_statutes(
+                case_input.get("sections_alleged"),
+                entities.get("statutes", []) + preprocessed.get("legal_sections", []),
+            ),
             "dates": entities.get("dates", []),
-            "incident_date": case_input.get("incident_date") or "the relevant date",
-            "location": locations[0] if locations else jurisdiction,
-            "relief_sought": case_input.get("relief_sought")
-            or "appropriate relief as deemed fit",
+            "incident_date": case_input.get("incident_date") or _event_date(description),
+            "relief_sought": relief,
+            "amount": _claim_amount(relief, entities.get("money", []), description),
             "money": entities.get("money", []),
             "rag_context": rag_context,
+            "language": case_input.get("draft_language") or "en",
+            "engine": case_input.get("engine") or EngineChoice(),
         }
 
     def _rag_enabled(self) -> bool:
@@ -200,7 +239,12 @@ class NLPPipeline:
             logger.info("RAG found no relevant precedents, using base generation.")
         return self.retriever.format_context(precedents)
 
-    async def process(self, case_input: Dict, strict: bool = False) -> Dict:
+    def _classify(self, text: str) -> Dict:
+        # The classifier only knows English legal words; the gloss adds them for Hindi/Hinglish text.
+        return self.classifier.classify(with_gloss(text))
+
+    async def process(self, case_input: Dict) -> Dict:
+        """Draft a case. `case_input` holds the Case columns plus `engine` (an EngineChoice)."""
         if not self._loaded and not await self.wait_until_loaded():
             raise RuntimeError("NLP pipeline not loaded.")
 
@@ -209,53 +253,50 @@ class NLPPipeline:
             raise ValueError("case_description is required.")
 
         # All stages below are CPU-bound and synchronous (spaCy, transformer/keyword
-        # classification, embedding + ChromaDB query, generation).
-        # They run via asyncio.to_thread so a single case being drafted doesn't stall
-        # the event loop for every other concurrent request.
+        # classification, embedding + ChromaDB query). They run via asyncio.to_thread so a
+        # single case being drafted doesn't stall the event loop for every other request.
 
         # Stage 1: Preprocess + NER share a single spaCy parse of the cleaned text.
         logger.info("Stage 1: Preprocessing text and extracting entities...")
-        cleaned = self.preprocessor.clean_text(text)
-        doc = await asyncio.to_thread(self.nlp, cleaned)
+        doc = await asyncio.to_thread(self.nlp, self.preprocessor.clean_text(text))
         preprocessed = await asyncio.to_thread(self.preprocessor.preprocess, text, doc)
-        entities = await asyncio.to_thread(self.ner.extract, cleaned, doc)
-
-        # Stage 1b: Extract FactSheet (grounded facts for generation)
-        logger.info("Stage 1b: Extracting FactSheet...")
-        fact_sheet = await asyncio.to_thread(extract_case_fields, text, entities)
-        case_input = dict(case_input)
-        case_input["fact_sheet"] = fact_sheet
+        entities = await asyncio.to_thread(self._extract_entities, text, doc)
 
         # Stage 2: Classify
         logger.info("Stage 2: Classifying case type...")
-        classification = await asyncio.to_thread(self.classifier.classify, text)
+        if case_input.get("case_type"):
+            # Picked in the case form (or settled by an earlier run): do not second-guess it.
+            classification = {
+                "case_type": case_input["case_type"],
+                "confidence": case_input.get("case_type_confidence") or 1.0,
+                "probabilities": {},
+                "method": "given",
+            }
+        else:
+            classification = await asyncio.to_thread(self._classify, text)
 
         # Stage 3: RAG Retrieval
-        logger.info("Stage 3: Retrieving relevant legal precedents...")
-        rag_context = ""
-        if self._rag_enabled():
-            query = f"{classification['case_type']} {text[:500]}"
-            rag_context = await asyncio.to_thread(
-                self._retrieve_precedents, query, classification["case_type"], 3
-            )
+        rag_context = await self._law_notes(text, classification["case_type"], 3)
 
-        # Stage 4: Build context
-        context = self._build_generation_context(
-            case_input, preprocessed, entities, classification, rag_context
-        )
-
-        # Stage 5: Generate draft
-        logger.info("Stage 4: Generating legal draft with RAG context...")
-        draft_sections = await self.generator.generate_all_sections(context, strict)
+        # Stage 4: Draft
+        logger.info("Stage 4: Generating legal draft...")
+        context = self._build_generation_context(case_input, preprocessed, entities, classification, rag_context)
+        draft = await self.generator.generate_draft(context)
 
         return {
             "preprocessed": preprocessed,
             "entities": entities,
             "classification": classification,
             "context": context,
-            "draft_sections": draft_sections,
+            "draft": draft,
             "rag_precedents_used": bool(rag_context),
         }
+
+    async def _law_notes(self, text: str, case_type: str, top_k: int) -> str:
+        if not self._rag_enabled():
+            return ""
+        logger.info("Stage 3: Retrieving law notes...")
+        return await asyncio.to_thread(self._retrieve_precedents, f"{case_type} {text[:500]}", case_type, top_k)
 
     async def regenerate_section(
         self,
@@ -263,33 +304,17 @@ class NLPPipeline:
         case_input: Dict,
         entities: Dict,
         classification: Dict,
-        additional_context: Optional[str] = None,
-    ) -> str:
+        current_text: str = "",
+        instruction: str = "",
+    ) -> SectionResult:
         if not self._loaded and not await self.wait_until_loaded():
             raise RuntimeError("NLP pipeline not loaded.")
 
         description = case_input.get("case_description", "")
-        preprocessed = await asyncio.to_thread(
-            self.preprocessor.preprocess, description
-        )
-
-        # RAG retrieval for regeneration too
-        rag_context = ""
-        if self._rag_enabled():
-            query = f"{classification.get('case_type', '')} {description[:300]}"
-            rag_context = await asyncio.to_thread(
-                self._retrieve_precedents, query, classification.get("case_type"), 2
-            )
-
-        context = self._build_generation_context(
-            case_input, preprocessed, entities, classification, rag_context
-        )
-        if additional_context:
-            context["additional_context"] = additional_context
-
-        return await asyncio.to_thread(
-            self.generator.generate_section, section, context
-        )
+        preprocessed = await asyncio.to_thread(self.preprocessor.preprocess, description)
+        rag_context = await self._law_notes(description, classification.get("case_type") or "", 2)
+        context = self._build_generation_context(case_input, preprocessed, entities, classification, rag_context)
+        return await self.generator.regenerate_section(section, context, current_text, instruction)
 
     def add_legal_document(
         self, doc_id: str, text: str, case_type: str, topic: str = ""
@@ -314,3 +339,9 @@ async def get_nlp() -> NLPPipeline:
         _nlp_pipeline_instance = NLPPipeline()
         await _nlp_pipeline_instance.load()
     return _nlp_pipeline_instance
+
+
+def set_nlp(pipeline: NLPPipeline) -> None:
+    """Share the API's pipeline with background work in the same process, instead of loading a second one."""
+    global _nlp_pipeline_instance
+    _nlp_pipeline_instance = pipeline

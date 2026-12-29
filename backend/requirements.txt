@@ -46,7 +46,8 @@ spacy>=3.8.16
 # (see requirements-ml.txt)
 
 # PDF
-reportlab>=4.2.0
+reportlab>=4.4.0
+uharfbuzz>=0.45  # joins Hindi letters correctly in the PDF
 jinja2>=3.1.4
 
 # Utilities

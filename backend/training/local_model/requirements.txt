@@ -1,0 +1,13 @@
+# Fine-tuning and exporting the offline model. Use a separate virtual environment: this is about 5 GB.
+# Install torch first, with the CUDA build for your GPU: https://pytorch.org/get-started/locally/
+torch>=2.6
+transformers>=5.0
+trl>=1.0
+peft>=0.18
+bitsandbytes>=0.45
+accelerate
+datasets
+safetensors
+gguf
+sentencepiece
+-r ../../requirements-local-llm.txt

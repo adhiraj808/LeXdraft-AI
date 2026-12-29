@@ -4,6 +4,8 @@ test_cases:
   prompt: "bank not returning my money. loan was 20 lakh. emi not paid since last\
     \ year. \nnotice sent. want my money back with interest.\n"
   expected_classification: Civil
+  petitioner: null
+  respondent: null
   must_contain:
   - bank
   - 20 lakh
@@ -21,6 +23,8 @@ test_cases:
     \ lodged \nat Connaught Place PS under Section 323, 325 IPC. Medical report shows\
     \ grievous \nhurt. Seeking prosecution. Delhi court.\n"
   expected_classification: Criminal
+  petitioner: Ramesh Kumar
+  respondent: Suresh Sharma
   must_contain:
   - Ramesh Kumar
   - Suresh Sharma
@@ -41,6 +45,8 @@ test_cases:
     \ \nEMI of Rs 45,000 not paid since January 2025. Outstanding Rs 12 lakh. Legal\
     \ notice \nsent 10 March 2025. Seeking recovery under SARFAESI Act. Mumbai jurisdiction.\n"
   expected_classification: Civil
+  petitioner: State Bank of India
+  respondent: Rajesh Kumar
   must_contain:
   - State Bank of India
   - Rajesh Kumar
@@ -62,6 +68,8 @@ test_cases:
     \ 2026. \nNo payment received within 15 days. Need complaint under Section 138\
     \ NI Act.\n"
   expected_classification: Criminal
+  petitioner: Suresh Sharma
+  respondent: Ramesh Kumar
   must_contain:
   - Ramesh Kumar
   - Suresh Sharma
@@ -83,6 +91,8 @@ test_cases:
     \ \n10 years, one child aged 7. Seeking custody and alimony of Rs 25,000/month.\
     \ \nBengaluru family court. Married 10 May 2015. Desertion since 1 Jan 2024.\n"
   expected_classification: Family Law
+  petitioner: Priya
+  respondent: Rahul
   must_contain:
   - Priya
   - Rahul
@@ -106,6 +116,8 @@ test_cases:
     \ \nDefective within 15 days. Samsung refusing replacement. Seeking refund and\
     \ \ncompensation under Consumer Protection Act 2019. Bangalore.\n"
   expected_classification: Civil
+  petitioner: null
+  respondent: Samsung
   must_contain:
   - Samsung
   - Rs 45,000
@@ -125,6 +137,8 @@ test_cases:
     \ \nmaterials worth Rs 1 crore. ABC and XYZ are joint suppliers. PQR failed to\
     \ \npay. Seeking joint recovery. Mumbai.\n"
   expected_classification: Civil
+  petitioner: ABC Ltd and XYZ Pvt Ltd
+  respondent: PQR Traders
   must_contain:
   - ABC Ltd
   - XYZ Pvt Ltd
@@ -142,6 +156,8 @@ test_cases:
   prompt: "company didnt pay for goods delivered. worth 25 lakh. contract was march\
     \ 2025. \nlegal notice sent. want recovery.\n"
   expected_classification: Civil
+  petitioner: null
+  respondent: null
   must_contain:
   - 25 lakh
   - March 2025
@@ -158,6 +174,8 @@ test_cases:
     \ link, \nentered credentials. Rs 7.5 lakh debited on 20/01/2026. FIR at Kolkata\
     \ cyber \ncell. Bank says customer negligence. Seeking compensation.\n"
   expected_classification: Criminal
+  petitioner: Rahul
+  respondent: null
   must_contain:
   - Rahul
   - SBI
@@ -177,6 +195,8 @@ test_cases:
     \ 75 crore \ndated 15/06/2024. Wipro breached confidentiality clause. Infosys\
     \ seeking \ninjunction and damages. Bangalore jurisdiction.\n"
   expected_classification: Civil
+  petitioner: Infosys
+  respondent: Wipro
   must_contain:
   - Infosys
   - Wipro
@@ -196,6 +216,8 @@ test_cases:
     \ under \nSection 125 CrPC. Husband income Rs 2 lakh/month. Two children with\
     \ wife. \nWife unemployed. Case in Lucknow court.\n"
   expected_classification: Family Law
+  petitioner: null
+  respondent: null
   must_contain:
   - Section 125
   - CrPC
@@ -214,6 +236,8 @@ test_cases:
     \ \ndated 30/06/2026. Cheque bounced \"payment stopped by drawer\". Notice sent\
     \ \n05/07/2026. Vendor wants criminal complaint. Chennai jurisdiction.\n"
   expected_classification: Criminal
+  petitioner: XYZ Corp
+  respondent: ABC Pvt Ltd
   must_contain:
   - ABC Pvt Ltd
   - XYZ Corp
@@ -239,6 +263,8 @@ test_cases:
     performance. On maternity leave from 15/04/2026. Salary Rs 1.2 lakh/month. \n\
     Violates Maternity Benefit Act. Seeking reinstatement. Labour Court Pune.\n"
   expected_classification: Labour / Employment
+  petitioner: Priya
+  respondent: TechCorp
   must_contain:
   - pregnant
   - Priya
@@ -261,6 +287,8 @@ test_cases:
     \ \nbeneficiary on 15 March 2026. Bank notified same day. FIR lodged at Cyber\
     \ Crime \nPolice Station Delhi on 16 March 2026. Seeking recovery and investigation.\n"
   expected_classification: Criminal
+  petitioner: Priya
+  respondent: null
   must_contain:
   - Priya
   - Rs 2,00,000
@@ -287,6 +315,8 @@ test_cases:
   prompt: "cheque bounce case. ramesh gave suresh 5 lakh cheque. bounced due to no\
     \ funds. \nnotice sent. want to file case.\n"
   expected_classification: Criminal
+  petitioner: suresh
+  respondent: ramesh
   must_contain:
   - Ramesh
   - Suresh
@@ -305,6 +335,8 @@ test_cases:
     \ \nlocked premises without notice for rent dispute. Rent Rs 5 lakh/month. \n\
     Tenant seeking mandatory injunction and damages. Punjab Haryana High Court.\n"
   expected_classification: Property Dispute
+  petitioner: null
+  respondent: null
   must_contain:
   - commercial tenant
   - restaurant
@@ -325,6 +357,8 @@ test_cases:
     \ \nthreats on WhatsApp since Jan 2026. Victim Priya filed complaint under \n\
     Section 354D, 507 IPC. IT Act Section 67. Bangalore cyber police.\n"
   expected_classification: Criminal
+  petitioner: Priya
+  respondent: null
   must_contain:
   - cyber stalking
   - harassment
@@ -358,6 +392,8 @@ test_cases:
     \ \nTenant in Pune since 2017. Rent Rs 18,000/month. Tenant claims no bona fide\
     \ \nneed, landlord wants to re-let at higher rent. Maharashtra Rent Control Act.\n"
   expected_classification: Property Dispute
+  petitioner: null
+  respondent: null
   must_contain:
   - eviction
   - bona fide
@@ -367,6 +403,10 @@ test_cases:
   - Maharashtra Rent Control Act
   - re-let
   must_not_contain:
+  - Plaintiff is the tenant
+  - Plaintiff has been a tenant
+  - Defendant is the landlord
+  - Defendant filed an eviction
   - cheque
   - divorce
   - Section 138
@@ -376,6 +416,8 @@ test_cases:
     \ \ncurrently. Father alleges mother neglecting child's education. Seeking sole\
     \ \ncustody with visitation rights. Delhi court.\n"
   expected_classification: Family Law
+  petitioner: null
+  respondent: null
   must_contain:
   - custody
   - daughter
@@ -393,6 +435,8 @@ test_cases:
     \ notice \nserved 05/03/2026. No payment in 15 days. File Section 138 NI Act complaint.\
     \ \nAhmedabad court.\n"
   expected_classification: Criminal
+  petitioner: Neha Shah
+  respondent: Amit Patel
   must_contain:
   - Amit Patel
   - Neha Shah
@@ -412,6 +456,8 @@ test_cases:
     \ \n8 saal purani, do bacche. Priya ne ghar chhod diya 2023 mein. Amit bacchon\
     \ \nki custody chahte hain. Delhi family court.\n"
   expected_classification: Family Law
+  petitioner: Amit
+  respondent: Priya
   must_contain:
   - Amit
   - Priya
@@ -429,6 +475,8 @@ test_cases:
   prompt: "bought phone online. broken in week. seller not refunding. want compensation\
     \ \nconsumer court.\n"
   expected_classification: Civil
+  petitioner: null
+  respondent: null
   must_contain:
   - phone
   - broken
@@ -446,6 +494,8 @@ test_cases:
     \ \nevict without notice for rent increase. Rent Rs 25,000/month. Tenant \nseeking\
     \ injunction against illegal eviction. Karnataka Rent Control Act.\n"
   expected_classification: Property Dispute
+  petitioner: Rahul
+  respondent: null
   must_contain:
   - Rahul
   - Bangalore
@@ -465,6 +515,8 @@ test_cases:
     \ case. \nFIR filed by business partner. Amit claims false implication. Seeking\
     \ \nprotection from arrest. Bombay High Court.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: Amit
   must_contain:
   - anticipatory bail
   - Amit
@@ -492,6 +544,8 @@ test_cases:
     \ gaya \ninsufficient funds ke karan. Notice bhi bheja 20 March ko. 15 din mein\
     \ payment \nnahi aaya. Section 138 ke under complaint chahiye.\n"
   expected_classification: Criminal
+  petitioner: Suresh
+  respondent: Ramesh
   must_contain:
   - Ramesh
   - Suresh
@@ -510,6 +564,8 @@ test_cases:
     \ \n498A IPC. Dowry demand Rs 10 lakh. Harassment since marriage 2021. Medical\
     \ \nreports of injuries. FIR at Jaipur women PS.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: null
   must_contain:
   - domestic violence
   - Section 498A
@@ -528,6 +584,8 @@ test_cases:
   prompt: "wife wants divorce from husband on cruelty grounds. married 5 years. one\
     \ \nchild 3 years old. seeking custody and maintenance. no names mentioned.\n"
   expected_classification: Family Law
+  petitioner: null
+  respondent: null
   must_contain:
   - divorce
   - cruelty
@@ -547,6 +605,8 @@ test_cases:
     \ to \nMumbai under Section 170 CrPC. Accused political influence. Seeking \n\
     independent investigation. Delhi High Court.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: null
   must_contain:
   - Zero FIR
   - Delhi
@@ -566,6 +626,8 @@ test_cases:
     \ \n15 years, two children 12 and 8. Kavita left matrimonial home 2022. Rajesh\
     \ \nseeking custody of children. Mumbai family court. Marriage 2009.\n"
   expected_classification: Family Law
+  petitioner: Rajesh
+  respondent: Kavita
   must_contain:
   - Rajesh
   - Kavita
@@ -586,6 +648,8 @@ test_cases:
     \ \nsons on 10/02/2026 in Lucknow. FIR under Section 323, 325, 34 IPC. All \n\
     three brothers injured. Seeking joint prosecution.\n"
   expected_classification: Criminal
+  petitioner: "Amit, Sumit, Rahul"
+  respondent: Vikas
   must_contain:
   - Amit
   - Sumit
@@ -607,6 +671,8 @@ test_cases:
   prompt: "Ramesh ne Suresh ko 10 lakh ka cheque diya jo bounce ho gaya. Notice bheja\
     \ \nlekin paise nahi diye. Section 138 ke under case karna hai. Mumbai court.\n"
   expected_classification: Criminal
+  petitioner: Suresh
+  respondent: Ramesh
   must_contain:
   - Ramesh
   - Suresh
@@ -637,6 +703,8 @@ test_cases:
     \ loss \nof Rs 200 crore. Seeking damages under Section 73 Indian Contract Act.\
     \ \nJurisdiction Gujarat High Court.\n"
   expected_classification: Civil
+  petitioner: Reliance Industries
+  respondent: Adani Power
   must_contain:
   - Reliance Industries
   - Adani Power
@@ -655,6 +723,8 @@ test_cases:
     \ \n10 saal ki shaadi, ek baccha 7 saal ka. Custody aur alimony Rs 25,000 mahina\
     \ \nchahiye. Bengaluru family court. Shaadi 10 May 2015 hui thi.\n"
   expected_classification: Family Law
+  petitioner: Priya
+  respondent: Rahul
   must_contain:
   - Priya
   - Rahul
@@ -674,6 +744,8 @@ test_cases:
     \ \nfrom ICICI account to unknown UPI ID on 05/03/2026. Police complaint filed\
     \ at \nCyber Crime Pune. Bank refused refund. Seeking RBI ombudsman intervention.\n"
   expected_classification: Criminal
+  petitioner: Amit
+  respondent: null
   must_contain:
   - Amit
   - Airtel
@@ -695,6 +767,8 @@ test_cases:
     \ due by \n15/03/2024 in Delhi. Suresh Enterprises delivered only 3000 kg and\
     \ remaining \n2000 kg was never supplied. Seeking damages and specific performance.\n"
   expected_classification: Civil
+  petitioner: Rajesh Traders
+  respondent: Suresh Enterprises
   must_contain:
   - Rajesh Traders
   - Suresh Enterprises
@@ -714,6 +788,8 @@ test_cases:
     \ \nas per contract dated March 2026 in Jamshedpur, seeking damages and specific\
     \ \nperformance under Section 73 of the Indian Contract Act\n"
   expected_classification: Civil
+  petitioner: Indira Car Manufacturers
+  respondent: Tata Steel
   must_contain:
   - Tata Steel
   - Indira Car Manufacturers
@@ -744,6 +820,8 @@ test_cases:
     \ \n2023. Delay 3 years. Builder demanding extra Rs 15 lakh. Seeking refund \n\
     with interest and compensation under RERA. UP RERA.\n"
   expected_classification: Civil
+  petitioner: null
+  respondent: ABC Developers
   must_contain:
   - ABC Developers
   - Noida
@@ -765,6 +843,8 @@ test_cases:
     \ \nEMI Rs 35,000 defaulted since Oct 2024. Outstanding Rs 8.5 lakh. Notice under\
     \ \nSARFAESI Act sent 10/11/2024. Seeking recovery. Delhi jurisdiction.\n"
   expected_classification: Civil
+  petitioner: HDFC Bank
+  respondent: Vikram Singh
   must_contain:
   - HDFC Bank
   - Vikram Singh
@@ -785,6 +865,8 @@ test_cases:
     \ \nMarried 5 years, no children. Seeking permanent alimony Rs 3 lakh lump sum.\
     \ \nDelhi family court. Marriage date 15 Feb 2019. Adultery discovered Dec 2023.\n"
   expected_classification: Family Law
+  petitioner: Sunita
+  respondent: Amit
   must_contain:
   - Sunita
   - Amit
@@ -804,6 +886,8 @@ test_cases:
     Seeking quashing of FIR under Section 482 CrPC. Parties settled. \nDelhi High\
     \ Court.\n"
   expected_classification: Criminal
+  petitioner: Priya
+  respondent: Rahul
   must_contain:
   - Rahul
   - Priya
@@ -823,6 +907,8 @@ test_cases:
     \ \ndishonoured due to account closed. Notice sent 05/02/2026. No payment. File\
     \ \ncomplaint under NI Act Section 138. Delhi jurisdiction.\n"
   expected_classification: Criminal
+  petitioner: Rahul
+  respondent: Priya
   must_contain:
   - Priya
   - Rahul
@@ -842,6 +928,8 @@ test_cases:
     \ \non 10/02/2026 at Mumbai merchant. Bank denied liability. Seeking compensation\
     \ \nunder RBI guidelines. Filed complaint with banking ombudsman.\n"
   expected_classification: Civil
+  petitioner: Rahul
+  respondent: null
   must_contain:
   - Rahul
   - HDFC
@@ -860,6 +948,8 @@ test_cases:
     In judicial custody since 15 Jan 2026. Seeking bail on grounds of weak \nevidence\
     \ and medical condition. Session Court Delhi.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: Ramesh
   must_contain:
   - Ramesh
   - Section 307
@@ -879,6 +969,8 @@ test_cases:
     \ CrPC. \nHusband earns Rs 80,000/month. Wife unemployed. Married 8 years. No\
     \ children. \nFiled in Patna court.\n"
   expected_classification: Family Law
+  petitioner: null
+  respondent: null
   must_contain:
   - Section 125
   - CrPC
@@ -895,6 +987,8 @@ test_cases:
   prompt: "Someone gave me a cheque for 10 lakh which bounced. I sent notice. They\
     \ \ndidn't pay. Want to file case under Section 138.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: null
   must_contain:
   - 10 lakh
   - cheque
@@ -911,6 +1005,8 @@ test_cases:
     \ \nFIR filed under Section 379 IPC at Bandra PS. Accused known to victim. \n\
     Seeking recovery and prosecution.\n"
   expected_classification: Criminal
+  petitioner: null
+  respondent: null
   must_contain:
   - Rs 3 lakh
   - jewellery
@@ -928,6 +1024,8 @@ test_cases:
     \ \nallegedly returns child late, affects schooling. Mother wants supervised \n\
     visitation only. Kolkata court.\n"
   expected_classification: Family Law
+  petitioner: null
+  respondent: null
   must_contain:
   - custody
   - 3-year-old
@@ -945,6 +1043,8 @@ test_cases:
     \ Rs 30,000/month. Tenant in Delhi since 2020. Legal notice sent. \nSeeking possession\
     \ and arrears. Delhi Rent Control Act.\n"
   expected_classification: Property Dispute
+  petitioner: null
+  respondent: null
   must_contain:
   - eviction
   - 6 months
@@ -953,6 +1053,10 @@ test_cases:
   - arrears
   - Rent Control Act
   must_not_contain:
+  - Plaintiff is the tenant
+  - Plaintiff has been a tenant
+  - Defendant is the landlord
+  - Defendant filed an eviction
   - cheque
   - divorce
   - Section 138
@@ -963,6 +1067,8 @@ test_cases:
     \ 60 days \nas per payment terms. Legal notice sent on 20 March 2025. Seeking\
     \ recovery with \ninterest under Section 73 Indian Contract Act.\n"
   expected_classification: Civil
+  petitioner: ABC Textiles Pvt Ltd
+  respondent: XYZ Garments Ltd
   must_contain:
   - ABC Textiles Pvt Ltd
   - XYZ Garments Ltd
@@ -983,6 +1089,8 @@ test_cases:
     \ \nretrenchment compensation. Employed for 5 years. Salary Rs 75,000/month. \n\
     Seeking reinstatement and back wages. Labour Court Delhi.\n"
   expected_classification: Labour / Employment
+  petitioner: Rahul
+  respondent: ABC Corp
   must_contain:
   - Rahul
   - ABC Corp

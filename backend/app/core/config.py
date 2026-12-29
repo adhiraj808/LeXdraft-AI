@@ -29,6 +29,7 @@ REPO_DIR = BACKEND_DIR.parent
 INSECURE_SECRET_KEYS = {
     "",
     "dev-secret-key-change-in-production",
+    "changeme-generate-a-real-random-secret-key",  # the one in .env.example
     "change-me",
     "changeme",
     "secret",
@@ -154,13 +155,12 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_MODEL: str = ""
 
-    # auto | hf | groq | openai | local | template
+    # Default engine until an admin picks another one in the admin panel:
+    # auto (cloud -> local -> template) | groq | hf | openai | local | template
     MODEL_PROVIDER: str = "auto"
     LLM_TIMEOUT_SECONDS: float = 60.0
     # Reasoning models spend part of this budget on hidden "thinking" tokens.
     LLM_MAX_TOKENS: int = 2048
-    # Pause between sections so free-tier per-minute limits are not hit.
-    LLM_SECTION_DELAY_SECONDS: float = 4.0
     # After a provider call fails, skip that provider for this long (seconds).
     LLM_FAILURE_COOLDOWN_SECONDS: float = 60.0
 
@@ -219,20 +219,21 @@ class Settings(BaseSettings):
     # all-MiniLM-L6-v2 (no PyTorch needed) and falls back to sentence-transformers.
     RAG_EMBEDDING_BACKEND: str = "auto"
 
-    # Local GGUF model through llama-cpp-python. Off by default: it needs an extra
-    # package and ~1 GB of RAM once loaded (it is loaded lazily, only if enabled
-    # and no cloud provider produced the text).
-    ENABLE_LOCAL_LLM: bool = False
-    GGUF_MODEL_PATH: str = ".cache/models/llama-3.2-1b-instruct.Q4_K_M.gguf"
-    GGUF_QUANTIZATION: str = "Q4_K_M"
-    GGUF_CONTEXT_WINDOW: int = 2048
+    # Local GGUF model through llama-cpp-python: writes drafts and answers when there is no
+    # internet. Loaded on first use (3 to 4 GB of RAM), and skipped when the package
+    # (requirements-local-llm.txt) or the model file (see README) is missing. The smaller model of
+    # training/local_model (legal-qwen3-1.7b.Q4_K_M.gguf) also works, for English only.
+    ENABLE_LOCAL_LLM: bool = True
+    GGUF_MODEL_PATH: str = ".cache/models/gemma-4-E2B-it-Q4_K_M.gguf"
+    GGUF_CONTEXT_WINDOW: int = 8192
     GGUF_GPU_LAYERS: int = 0  # 0 = CPU only
+    LOCAL_LLM_TIMEOUT_SECONDS: float = 150.0
 
     # How many drafts may run the NLP pipeline at the same time.
     MAX_CONCURRENT_DRAFTS: int = 2
     # Cases stuck in pending/processing longer than this are marked failed at startup
     # (their in-process background task died with the previous server process).
-    STALE_CASE_MINUTES: int = 15
+    STALE_CASE_MINUTES: int = 25
 
     # ── Validators ───────────────────────────────────────────────────────────
     @field_validator("ALLOWED_ORIGINS", "ALLOWED_HOSTS", mode="before")

@@ -1,11 +1,10 @@
 # =============================================================================
 # Legal Draft AI - Lightweight Backend Dockerfile (default)
 # =============================================================================
-# Installs ONLY requirements-base.txt (spaCy + template/cloud-LLM path).
+# Installs requirements-base.txt (spaCy + template/cloud-LLM path) and the runtime of the
+# offline model (requirements-local-llm.txt, a prebuilt wheel).
 # Torch / transformers / chromadb live in Dockerfile.ml (requirements-ml.txt).
-# gunicorn is intentionally NOT in requirements.txt; the image installs it
-# here because the production CMD needs it (a missing package made this image
-# crash with "gunicorn: not found" on deploy).
+# gunicorn comes with requirements-base.txt: the production CMD below needs it.
 # =============================================================================
 
 # ---- Stage 1: Builder ----
@@ -25,11 +24,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements-base.txt ./
+COPY requirements-base.txt requirements-local-llm.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir --upgrade pip wheel setuptools && \
-    /opt/venv/bin/pip install --no-cache-dir -r requirements-base.txt
+    /opt/venv/bin/pip install --no-cache-dir -r requirements-base.txt -r requirements-local-llm.txt
 
 # ---- Stage 2: Runtime ----
 FROM python:3.11-slim AS runtime

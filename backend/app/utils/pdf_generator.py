@@ -1,10 +1,35 @@
 import logging
 import re
-from typing import Dict
 from io import BytesIO
+from pathlib import Path
+from typing import Dict, Tuple
+
 logger = logging.getLogger(__name__)
 
 SECTION_ORDER = ["title_block","complaint_body","prayer","list_of_witnesses","list_of_documents","affidavit","evidence_affidavit"]
+
+_FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_HINDI_HEADINGS = ("सत्यापन:", "शपथ-पत्र", "शपथ-पत्र द्वारा साक्ष्य")
+# "Ramesh Kumar   ...Plaintiff": the name goes left, the role right.
+_PARTY_LINE = re.compile(r"^(.+?)\s*\.\.\.(\S.*)$")
+_LABELS_AT_RIGHT = ("Deponent", "DEPONENT", "COMPLAINANT", "Counsel", "शपथकर्ता")
+
+
+def _fonts(text: str) -> Tuple[str, str]:
+    """(regular, bold). Times has no Hindi letters, so any Hindi in the draft switches the font."""
+    if not _DEVANAGARI.search(text):
+        return "Times-Roman", "Times-Bold"
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    names = ("NotoSerifDevanagari", "NotoSerifDevanagari-Bold")
+    for name, file in zip(names, ("NotoSerifDevanagari-Regular.ttf", "NotoSerifDevanagari-Bold.ttf")):
+        if name not in pdfmetrics.getRegisteredFontNames():
+            # shapable: joins and reorders the letters (कि, र्म, क्ष). Needs uharfbuzz.
+            pdfmetrics.registerFont(TTFont(name, str(_FONT_DIR / file), shapable=True))
+    return names
+
 
 def generate_pdf_bytes(case_id: str, case_type: str, sections: Dict) -> bytes:
     try:
@@ -12,17 +37,22 @@ def generate_pdf_bytes(case_id: str, case_type: str, sections: Dict) -> bytes:
         from reportlab.lib.styles import ParagraphStyle
         from reportlab.lib.units import cm
         from reportlab.lib import colors
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable, PageBreak
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable, PageBreak, Table
         from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_RIGHT
         buffer = BytesIO()
         doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=2.5*cm, leftMargin=3*cm, topMargin=2.5*cm, bottomMargin=2.5*cm)
-        def s(n, **kw): return ParagraphStyle(n, **kw)
-        court_s  = s('C', fontName='Times-Bold',   fontSize=13, alignment=TA_CENTER, leading=20, spaceAfter=2)
-        heading  = s('H', fontName='Times-Bold',   fontSize=12, alignment=TA_CENTER, leading=20, spaceBefore=10, spaceAfter=8)
-        body     = s('B', fontName='Times-Roman',  fontSize=12, alignment=TA_JUSTIFY, leading=22, spaceAfter=8)
-        right_s  = s('R', fontName='Times-Roman',  fontSize=12, alignment=TA_RIGHT, leading=20, spaceBefore=16)
-        footer_s = s('F', fontName='Times-Roman',  fontSize=9, textColor=colors.grey, alignment=TA_CENTER, spaceBefore=20)
-        def safe(t): return (t or "").replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+        regular, bold = _fonts("\n".join(str(sections.get(key) or "") for key in SECTION_ORDER))
+        hindi = regular != "Times-Roman"
+        def s(n, **kw): return ParagraphStyle(n, shaping=int(hindi), **kw)
+        court_s  = s('C', fontName=bold,   fontSize=13, alignment=TA_CENTER, leading=20, spaceAfter=2)
+        heading  = s('H', fontName=bold,   fontSize=12, alignment=TA_CENTER, leading=20, spaceBefore=10, spaceAfter=8)
+        body     = s('B', fontName=regular,  fontSize=12, alignment=TA_JUSTIFY, leading=22, spaceAfter=8)
+        name_s   = s('N', fontName=bold, fontSize=12, leading=20)
+        role_s   = s('P', fontName=regular, fontSize=12, leading=20, alignment=TA_RIGHT)
+        right_s  = s('R', fontName=regular,  fontSize=12, alignment=TA_RIGHT, leading=20, spaceBefore=16)
+        footer_s = s('F', fontName=regular,  fontSize=9, textColor=colors.grey, alignment=TA_CENTER, spaceBefore=20)
+        # The built-in Times font has no rupee sign: it would print as a black box.
+        def safe(t): return (t or "").replace('&','&amp;').replace('<','&lt;').replace('>','&gt;').replace('₹','Rs. ')
         story = []
         first = True
         for key in SECTION_ORDER:
@@ -33,9 +63,16 @@ def generate_pdf_bytes(case_id: str, case_type: str, sections: Dict) -> bytes:
             for line in content.split('\n'):
                 ls = line.strip()
                 if not ls: story.append(Spacer(1, 6)); continue
-                if ls.isupper() and len(ls) < 100:
-                    story.append(Paragraph(safe(ls), court_s if key=="title_block" else heading))
-                elif ls in ('Deponent','COMPLAINANT','Counsel') or ls.startswith('Dated') or ls.startswith('Through'):
+                if key == "title_block":
+                    party = _PARTY_LINE.match(ls)
+                    if party:
+                        cells = [[Paragraph(safe(party[1]), name_s), Paragraph(safe("..." + party[2]), role_s)]]
+                        story.append(Table(cells, colWidths=["65%", "35%"], style=[("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
+                    else:
+                        story.append(Paragraph(safe(ls), court_s))
+                elif (ls.isupper() and len(ls) < 100) or ls in _HINDI_HEADINGS:
+                    story.append(Paragraph(safe(ls), heading))
+                elif ls in _LABELS_AT_RIGHT or ls.startswith('Dated') or ls.startswith('Through'):
                     story.append(Paragraph(safe(ls), right_s))
                 elif re.match(r'^\d+\.', ls):
                     story.append(Paragraph(safe(ls), body))

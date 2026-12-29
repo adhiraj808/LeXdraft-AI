@@ -730,3 +730,16 @@ class TestValidator:
         # Just check the revision identifiers exist
         assert migration.revision == "003"
         assert migration.down_revision == "002"
+
+
+@pytest.mark.parametrize("text,place,parties", [
+    ("I am Farah Sheikh. I worked at Bright Tech Pvt Ltd for four years.", None, ["Farah Sheikh", "Bright Tech Pvt Ltd"]),
+    ("I worked at Infosys in Pune. They fired me.", "Pune", ["Infosys"]),
+    ("Rahul hit my car at Karol Bagh, Delhi on 3 May 2025.", "Karol Bagh", ["Rahul"]),
+    ("I live in Jaipur and bought a flat from DLF Limited.", "Jaipur", ["DLF Limited"]),
+    ("I studied at Delhi Public School in Noida.", "Noida", ["Delhi Public School"]),
+])
+def test_a_company_is_not_a_place_and_a_city_is_not_a_party(text, place, parties):
+    sheet = build_from_text(text)
+    assert sheet.place.value == place
+    assert [p.name for p in sheet.parties] == parties
