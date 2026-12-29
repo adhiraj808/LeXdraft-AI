@@ -1,3 +1,5 @@
+# Weekly library updates are switched off: with a limit of 0 Dependabot opens no branches.
+# To switch them on again, set open-pull-requests-limit to 5 or 10.
 version: 2
 updates:
   - package-ecosystem: "pip"
@@ -6,7 +8,7 @@ updates:
       interval: "weekly"
       day: "monday"
       time: "06:00"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "backend"
@@ -19,7 +21,7 @@ updates:
       interval: "weekly"
       day: "monday"
       time: "06:00"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "frontend"
@@ -32,7 +34,7 @@ updates:
       interval: "weekly"
       day: "monday"
       time: "06:00"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "github-actions"
