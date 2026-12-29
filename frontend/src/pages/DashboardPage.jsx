@@ -4,7 +4,7 @@ import { useCaseList } from '../hooks/useCase'
 import Layout from '../components/Layout'
 import StatusBadge from '../components/StatusBadge'
 import CaseTypeBadge from '../components/CaseTypeBadge'
-import { Plus, ArrowRight, FolderOpen, CheckCircle, Clock, Sparkles } from 'lucide-react'
+import { Plus, ArrowRight, FolderOpen, CheckCircle, Clock } from 'lucide-react'
 
 function StatCard({ label, value, sub, delay, icon: Icon }) {
   return (
@@ -34,14 +34,11 @@ export default function DashboardPage() {
   return (
     <Layout>
       <header className="dash-header animate-fade-up">
-        <div className="dash-kicker">
-          <Sparkles size={14} /> Welcome back
-        </div>
         <h1 className="dash-title">
           {user?.full_name || user?.username}
         </h1>
         <p className="dash-subtitle">
-          Your intelligent workspace for Indian legal drafting. Leverage fine-tuned LLMs and RAG technology for precision drafts.
+          Your court drafts and legal questions, in English, Hindi or Hinglish.
         </p>
       </header>
 
@@ -54,14 +51,23 @@ export default function DashboardPage() {
       <section className="animate-fade-up stagger-4">
         <div className="cta-banner">
           <div className="cta-text">
-            <h2 className="cta-text-title">Create New Legal Draft</h2>
+            <h2 className="cta-text-title">Start a draft</h2>
             <p className="cta-text-body">
-              Generate a professional legal document based on case facts. Our system extracts entities and applies relevant legal precedents automatically.
+              Fill in a form, or just tell the chat what happened. Only the facts you give go into the draft, and anything missing is marked.
             </p>
           </div>
           <Link to="/cases/new" className="btn btn-accent">
             <Plus size={20} /> New Draft
           </Link>
+        </div>
+        <div className="cta-banner" style={{ marginTop: '1rem' }}>
+          <div className="cta-text">
+            <h2 className="cta-text-title">Ask a legal question</h2>
+            <p className="cta-text-body">
+              Cheque bounced, salary not paid, deposit not returned? Ask in your own words and see the law and the next steps.
+            </p>
+          </div>
+          <Link to="/advice" className="btn btn-outline">Legal Advice</Link>
         </div>
       </section>
 

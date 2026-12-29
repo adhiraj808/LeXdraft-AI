@@ -47,7 +47,7 @@ export default defineConfig({
             },
             {
               name: 'page-admin',
-              test: /src\/pages\/AdminPage/,
+              test: /src\/(pages\/AdminPage|components\/admin)/,
             },
             {
               name: 'chat-components',

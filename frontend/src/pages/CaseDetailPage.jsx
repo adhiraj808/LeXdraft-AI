@@ -1,10 +1,12 @@
 import { useParams, Link } from 'react-router-dom'
 import Layout from '../components/Layout'
+import DraftOrigin from '../components/DraftOrigin'
 import DraftViewer from '../components/DraftViewer'
 import EntityPanel from '../components/EntityPanel'
 import StatusBadge from '../components/StatusBadge'
 import CaseTypeBadge from '../components/CaseTypeBadge'
 import { useCaseDetail } from '../hooks/useCase'
+import { engineName } from '../utils/format'
 import { Download, RefreshCw, ArrowLeft, Clock, AlertCircle, Info, FileText } from 'lucide-react'
 
 function InfoRow({ label, value }) {
@@ -53,7 +55,7 @@ export default function CaseDetailPage() {
     <Layout>
       <nav className="breadcrumb animate-fade-up">
         <Link to="/cases">
-          Archives
+          My cases
         </Link>
         <span>/</span>
         <span className="breadcrumb-current">{caseData.title}</span>
@@ -72,7 +74,7 @@ export default function CaseDetailPage() {
           </h1>
           <div className="detail-date">
             <Clock size={14} />
-            <span>Indexed on {new Date(caseData.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+            <span>Created {new Date(caseData.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
           </div>
         </div>
 
@@ -94,9 +96,9 @@ export default function CaseDetailPage() {
         <div className="banner banner--processing animate-pulse">
           <div className="banner-spinner animate-spin" />
           <div className="flex-1">
-            <p className="banner-title font-mono">AI Engine Active</p>
+            <p className="banner-title">Writing the draft</p>
             <p className="banner-body">
-              Generating legal draft using RAG-enhanced Llama model. Analyzing precedents and structuring content...
+              This page updates by itself. Without internet the local model writes it, which can take a few minutes.
             </p>
           </div>
         </div>
@@ -106,8 +108,10 @@ export default function CaseDetailPage() {
         <div className="banner banner--error animate-fade-up">
           <AlertCircle size={24} />
           <div>
-            <p className="banner-title font-mono">Processing Error</p>
-            <p className="banner-body">The AI pipeline encountered an issue. Please attempt to regenerate or check input facts.</p>
+            <p className="banner-title">The draft could not be written</p>
+            <p className="banner-body">
+              Something went wrong on the server. <button type="button" className="btn-plain" onClick={() => regenerate('all', '')}>Try again</button>
+            </p>
           </div>
         </div>
       )}
@@ -146,17 +150,17 @@ export default function CaseDetailPage() {
           {caseData.draft && (
             <div className="detail-card metadata-card">
               <div className="metadata-row">
-                <span>Model Profile</span>
-                <span>{caseData.draft.model_used || 'Indian-Legal-Llama-GGUF'}</span>
+                <span>Written by</span>
+                <span>{engineName(caseData.draft.model_used)}</span>
               </div>
               <div className="metadata-row">
-                <span>Ref Version</span>
-                <span>v{caseData.draft.version}.0</span>
+                <span>Version</span>
+                <span>{caseData.draft.version}</span>
               </div>
-              {caseData.draft.generation_time_seconds && (
+              {caseData.draft.generation_time_seconds > 0 && (
                 <div className="metadata-row">
-                  <span>Engine Time</span>
-                  <span>{caseData.draft.generation_time_seconds}s</span>
+                  <span>Time taken</span>
+                  <span>{caseData.draft.generation_time_seconds} s</span>
                 </div>
               )}
             </div>
@@ -165,22 +169,20 @@ export default function CaseDetailPage() {
 
         <div className="detail-col-right animate-fade-up stagger-3">
           <div className="draft-section-title">
-            <h2>AI Draft Output</h2>
-            {caseData.draft && (
-              <div className="rag-badge">RAG ENHANCED</div>
-            )}
+            <h2>Draft</h2>
           </div>
 
           {isProcessing ? (
             <div className="draft-processing">
               <div className="draft-processing-spinner animate-spin" />
-              <h3>Assembling Legal Sections...</h3>
-              <p>Consulting Indian Penal Code & NI Act precedents</p>
+              <h3>Writing the draft…</h3>
             </div>
           ) : (
             <div className="draft-frame">
+              <DraftOrigin draft={caseData.draft} />
               <DraftViewer
                 draft={caseData.draft}
+                language={caseData.draft_language}
                 onRegenerate={regenerate}
               />
             </div>

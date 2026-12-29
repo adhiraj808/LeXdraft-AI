@@ -1,30 +1,20 @@
-import { useState, useMemo } from 'react'
+import { Children, cloneElement, useId, useMemo, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { casesAPI } from '../services/api'
+import { Allowance, EngineSelect, LanguageSelect } from '../components/WritingOptions'
+import { useAllowance, useEngines, useSavedChoice } from '../hooks/useWriting'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '../services/api'
-import { 
-  ChevronRight, ChevronLeft, Save, Scale, User, FileText, CheckCircle2, 
-  Briefcase, Gavel, Home, Factory, Building2, Users, Search,
-  ArrowRight, ArrowLeft, Plus, Minus, AlertTriangle, Info
-} from 'lucide-react'
-import { 
-  LOCATION_DATA, 
-  getCourtsForLocation, 
-  getPoliceStationsForLocation,
-  ALL_COURTS,
-  ALL_POLICE_STATIONS,
-  CASE_TYPE_STATUTES
-} from '../data/legalLists'
-import { 
-  STATE_DISTRICT_DATA, 
-  getStates, 
-  getDistrictsForState, 
-  getCourtsForDistrict, 
-  getPoliceStationsForDistrict 
+import { CheckCircle2, ChevronLeft, ChevronRight, FileText, Gavel, Save, Scale, Search, Users } from 'lucide-react'
+import { CASE_TYPE_STATUTES } from '../data/legalLists'
+import {
+  getCourtsForDistrict,
+  getDistrictsForState,
+  getPoliceStationsForDistrict,
+  getStates
 } from '../data/locationHierarchy'
-import { CASE_TYPES, CASE_TYPE_FIELDS, COMMON_FIELDS, JURISDICTION_FIELDS } from '../data/caseTypes'
+import { CASE_TYPES, CASE_TYPE_FIELDS, JURISDICTION_FIELDS } from '../data/caseTypes'
 
 // --- Step Indicator Component ---
 function StepIndicator({ currentStep, totalSteps, steps }) {
@@ -53,15 +43,18 @@ function StepIndicator({ currentStep, totalSteps, steps }) {
 
 // --- Field Wrapper Component ---
 function Field({ label, hint, required, children, className = "", error }) {
+  const id = useId()
+  const [input, ...after] = Children.toArray(children)
   return (
     <div className={className}>
       <div className="field-label-row">
-        <label className="field-label">
+        <label className="field-label" htmlFor={id}>
           {label}{required && <span className="field-required">*</span>}
         </label>
-        {hint && <span className="field-hint">— {hint}</span>}
+        {hint && <span className="field-hint">{hint}</span>}
       </div>
-      {children}
+      {cloneElement(input, { id })}
+      {after}
       {error && <span className="field-error">{error}</span>}
     </div>
   )
@@ -177,6 +170,9 @@ function DynamicInput({ field, value, onChange, error, className = "" }) {
 
 export default function NewCasePage() {
   const navigate = useNavigate()
+  const { engines, engine, setEngine } = useEngines()
+  const [language, setLanguage] = useSavedChoice('draft_language', 'en')
+  const { allowance } = useAllowance('drafts')
   const [loading, setLoading] = useState(false)
   const [step, setStep] = useState(1)
   const [selectedCaseType, setSelectedCaseType] = useState(null)
@@ -245,9 +241,6 @@ export default function NewCasePage() {
   const caseTypeConfig = useMemo(() => 
     CASE_TYPES.find(t => t.id === selectedCaseType), [selectedCaseType])
 
-  const specificFields = useMemo(() => 
-    selectedCaseType ? CASE_TYPE_FIELDS[selectedCaseType] : {}, [selectedCaseType])
-
   // Party labels based on case type
   const partyLabels = caseTypeConfig?.partyLabels || { petitioner: 'Petitioner', respondent: 'Respondent' }
 
@@ -302,21 +295,13 @@ export default function NewCasePage() {
       if (!form.state) { newErrors.state = 'State is required'; hasError = true }
       if (!form.district) { newErrors.district = 'District is required'; hasError = true }
       if (!form.court_name) { newErrors.court_name = 'Court name is required'; hasError = true }
-      if (!form.police_station) { newErrors.police_station = 'Police station is required (nearest to the incident/court)'; hasError = true }
+      if (selectedCaseType === 'Criminal' && !form.police_station) { newErrors.police_station = 'Police station is required'; hasError = true }
     }
 
     if (step === 3) {
       if (!form.petitioner_name) { newErrors.petitioner_name = `${partyLabels.petitioner} name is required`; hasError = true }
       if (!form.petitioner_address) { newErrors.petitioner_address = `${partyLabels.petitioner} address is required`; hasError = true }
       if (!form.respondent_name) { newErrors.respondent_name = `${partyLabels.respondent} name is required`; hasError = true }
-      
-      // Case-specific required fields in step 3
-      Object.entries(specificFields).forEach(([key, field]) => {
-        if (field.required && field.step === 3 && !form[key]) {
-          newErrors[key] = `${field.label} is required`
-          hasError = true
-        }
-      })
     }
 
     if (step === 4) {
@@ -325,13 +310,6 @@ export default function NewCasePage() {
         hasError = true
       }
       if (!form.relief_sought) { newErrors.relief_sought = 'Relief sought is required'; hasError = true }
-      
-      Object.entries(specificFields).forEach(([key, field]) => {
-        if (field.required && field.step === 4 && !form[key]) {
-          newErrors[key] = `${field.label} is required`
-          hasError = true
-        }
-      })
     }
 
     setErrors(newErrors)
@@ -350,16 +328,24 @@ export default function NewCasePage() {
     if (errors[key]) setErrors(e => ({ ...e, [key]: null }))
   }
 
+  // Enter in a text field moves to the next step. Buttons, dropdowns and textareas keep
+  // their own Enter behaviour (otherwise Enter on "Previous" would go forward).
+  const handleKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return
+    e.preventDefault()
+    nextStep()
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!validateStep()) return
+    if (loading || !validateStep()) return
     
     setLoading(true)
     const loadToast = toast.loading('Generating draft...')
 
     try {
       // Build case description with all structured data
-      const details = []
+      const details = [`${partyLabels.petitioner} Address: ${form.petitioner_address}`]
       
       // Add case-specific details
       if (selectedCaseType === 'Criminal') {
@@ -395,22 +381,30 @@ export default function NewCasePage() {
       }
 
       const caseDescription = details.length
-        ? `${form.case_description}\n\nStructured Particulars:\n${details.join('\n')}`
+        ? `${form.case_description}\n\nStructured Particulars:\n${details.map(d => d.replace(/\s+/g, ' ').trim()).join('\n')}`
         : form.case_description
 
-      await casesAPI.submit({
+      // Court names already end with their city: say each place only once ("..., Delhi, Central Delhi, Delhi")
+      const state = form.court_name.includes(form.state) ? null : form.state
+      const district = form.court_name.includes(form.district) || (!state && form.district.includes(form.state))
+        ? null : form.district
+
+      const { data } = await casesAPI.submit({
         title: `${form.petitioner_name} vs ${form.respondent_name}`,
-        jurisdiction: form.state && form.district ? `${form.district}, ${form.state}` : form.state,
+        case_type: selectedCaseType,
+        jurisdiction: [form.court_name, district, state].filter(Boolean).join(', '),
         petitioner_name: form.petitioner_name,
         respondent_name: form.respondent_name,
         incident_date: form.incident_date,
         relief_sought: form.relief_sought,
         case_description: caseDescription,
         sections_alleged: form.sections_alleged,
+        language,
+        engine: engine || null,
       })
       
-      toast.success('Case draft created successfully!', { id: loadToast })
-      navigate('/cases')
+      toast.success('Case saved. The draft is being written.', { id: loadToast })
+      navigate(`/cases/${data.id}`)
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to create case'), { id: loadToast })
     } finally {
@@ -466,7 +460,7 @@ export default function NewCasePage() {
     <div className="form-step animate-fade-up">
       <div className="form-step-header">
         <h2>Court & Jurisdiction</h2>
-        <p>Select your state, then district, then courts and police stations will filter automatically</p>
+        <p>Pick the state and district first. The lists after them follow your choice.</p>
       </div>
       <div className="form-grid-2">
         <DynamicInput 
@@ -487,12 +481,14 @@ export default function NewCasePage() {
           onChange={handleChange('court_name')} 
           error={errors.court_name} 
         />
-        <DynamicInput 
-          field={{ ...JURISDICTION_FIELDS.police_station, required: true, options: filteredPoliceStations }}
-          value={form.police_station} 
-          onChange={handleChange('police_station')} 
-          error={errors.police_station} 
-        />
+        {selectedCaseType === 'Criminal' && (
+          <DynamicInput 
+            field={{ ...JURISDICTION_FIELDS.police_station, required: true, options: filteredPoliceStations }}
+            value={form.police_station} 
+            onChange={handleChange('police_station')} 
+            error={errors.police_station} 
+          />
+        )}
         <DynamicInput 
           field={{ ...JURISDICTION_FIELDS.sections_alleged, datalistOptions: caseTypeStatutes }}
           value={form.sections_alleged} 
@@ -549,7 +545,7 @@ export default function NewCasePage() {
           {/* Case-specific respondent fields */}
           {selectedCaseType === 'Family Law' && (
             <DynamicInput 
-              field={{ label: 'Respondent Details', type: 'textarea', required: true }}
+              field={{ label: 'Respondent Details', type: 'textarea', required: false }}
               value={form.respondent_details} 
               onChange={handleChange('respondent_details')} 
               error={errors.respondent_details} 
@@ -557,7 +553,7 @@ export default function NewCasePage() {
           )}
           {selectedCaseType === 'Civil' && (
             <DynamicInput 
-              field={{ label: 'Defendant Details', type: 'textarea', required: true }}
+              field={{ label: 'Defendant Details', type: 'textarea', required: false }}
               value={form.defendant_details} 
               onChange={handleChange('defendant_details')} 
               error={errors.defendant_details} 
@@ -565,7 +561,7 @@ export default function NewCasePage() {
           )}
           {selectedCaseType === 'Labour / Employment' && (
             <DynamicInput 
-              field={{ label: 'Employer/Management Details', type: 'textarea', required: true }}
+              field={{ label: 'Employer/Management Details', type: 'textarea', required: false }}
               value={form.employer_details} 
               onChange={handleChange('employer_details')} 
               error={errors.employer_details} 
@@ -573,7 +569,7 @@ export default function NewCasePage() {
           )}
           {selectedCaseType === 'Property Dispute' && (
             <DynamicInput 
-              field={{ label: 'Defendant/Opposite Party Details', type: 'textarea', required: true }}
+              field={{ label: 'Defendant/Opposite Party Details', type: 'textarea', required: false }}
               value={form.defendant_details} 
               onChange={handleChange('defendant_details')} 
               error={errors.defendant_details} 
@@ -585,7 +581,7 @@ export default function NewCasePage() {
       {/* Incident Date & Case-specific fields for step 3 */}
       <div className="form-grid-2" style={{ marginTop: '1.5rem' }}>
         <DynamicInput 
-          field={{ label: 'Incident/Key Date', type: 'date', required: true }}
+          field={{ label: 'Incident/Key Date', type: 'date', required: false }}
           value={form.incident_date} 
           onChange={handleChange('incident_date')} 
           error={errors.incident_date} 
@@ -599,7 +595,7 @@ export default function NewCasePage() {
               onChange={handleChange('fir_number')} 
             />
             <DynamicInput 
-              field={{ label: 'Accused Details', type: 'textarea', required: true }}
+              field={{ label: 'Accused Details', type: 'textarea', required: false }}
               value={form.accused_details} 
               onChange={handleChange('accused_details')} 
               error={errors.accused_details} 
@@ -625,7 +621,7 @@ export default function NewCasePage() {
         {selectedCaseType === 'Family Law' && (
           <>
             <DynamicInput 
-              field={{ label: 'Marriage Date', type: 'date', required: true }}
+              field={{ label: 'Marriage Date', type: 'date', required: false }}
               value={form.marriage_date} 
               onChange={handleChange('marriage_date')} 
               error={errors.marriage_date} 
@@ -641,7 +637,7 @@ export default function NewCasePage() {
         {selectedCaseType === 'Labour / Employment' && (
           <>
             <DynamicInput 
-              field={{ label: 'Joining Date', type: 'date', required: true }}
+              field={{ label: 'Joining Date', type: 'date', required: false }}
               value={form.joining_date} 
               onChange={handleChange('joining_date')} 
               error={errors.joining_date} 
@@ -657,13 +653,13 @@ export default function NewCasePage() {
         {selectedCaseType === 'Constitutional' && (
           <>
             <DynamicInput 
-              field={{ label: 'Respondent Authority', required: true }}
+              field={{ label: 'Respondent Authority', required: false }}
               value={form.authority} 
               onChange={handleChange('authority')} 
               error={errors.authority} 
             />
             <DynamicInput 
-              field={{ label: 'Writ Type', type: 'select', options: CASE_TYPE_FIELDS['Constitutional'].writType.options, required: true }}
+              field={{ label: 'Writ Type', type: 'select', options: CASE_TYPE_FIELDS['Constitutional'].writType.options, required: false }}
               value={form.writ_type} 
               onChange={handleChange('writ_type')} 
               error={errors.writ_type} 
@@ -674,13 +670,13 @@ export default function NewCasePage() {
         {selectedCaseType === 'Property Dispute' && (
           <>
             <DynamicInput 
-              field={{ label: 'Property Address', type: 'textarea', required: true }}
+              field={{ label: 'Property Address', type: 'textarea', required: false }}
               value={form.property_address} 
               onChange={handleChange('property_address')} 
               error={errors.property_address} 
             />
             <DynamicInput 
-              field={{ label: 'Property Type', type: 'select', options: CASE_TYPE_FIELDS['Property Dispute'].propertyType.options, required: true }}
+              field={{ label: 'Property Type', type: 'select', options: CASE_TYPE_FIELDS['Property Dispute'].propertyType.options, required: false }}
               value={form.property_type} 
               onChange={handleChange('property_type')} 
               error={errors.property_type} 
@@ -695,7 +691,7 @@ export default function NewCasePage() {
     <div className="form-step animate-fade-up">
       <div className="form-step-header">
         <h2>Case Narrative & Relief</h2>
-        <p>Detailed facts for the AI engine</p>
+        <p>Write in English, Hindi or Hinglish. Only what you write here goes into the draft.</p>
       </div>
       
       <DynamicInput 
@@ -721,7 +717,7 @@ export default function NewCasePage() {
             onChange={handleChange('children_details')} 
           />
           <DynamicInput 
-            field={{ label: 'Primary Relief Type', type: 'select', options: CASE_TYPE_FIELDS['Family Law'].reliefType.options, required: true }}
+            field={{ label: 'Primary Relief Type', type: 'select', options: CASE_TYPE_FIELDS['Family Law'].reliefType.options, required: false }}
             value={form.relief_type} 
             onChange={handleChange('relief_type')} 
             error={errors.relief_type} 
@@ -732,19 +728,19 @@ export default function NewCasePage() {
       {selectedCaseType === 'Labour / Employment' && (
         <>
           <DynamicInput 
-            field={{ label: 'Designation/Post', required: true }}
+            field={{ label: 'Designation/Post', required: false }}
             value={form.designation} 
             onChange={handleChange('designation')} 
             error={errors.designation} 
           />
           <DynamicInput 
-            field={{ label: 'Last Drawn Salary (₹/month)', type: 'number', required: true }}
+            field={{ label: 'Last Drawn Salary (₹/month)', type: 'number', required: false }}
             value={form.salary} 
             onChange={handleChange('salary')} 
             error={errors.salary} 
           />
           <DynamicInput 
-            field={{ label: 'Nature of Dispute', type: 'select', options: CASE_TYPE_FIELDS['Labour / Employment'].disputeType.options, required: true }}
+            field={{ label: 'Nature of Dispute', type: 'select', options: CASE_TYPE_FIELDS['Labour / Employment'].disputeType.options, required: false }}
             value={form.dispute_type} 
             onChange={handleChange('dispute_type')} 
             error={errors.dispute_type} 
@@ -754,7 +750,7 @@ export default function NewCasePage() {
       
       {selectedCaseType === 'Constitutional' && (
         <DynamicInput 
-          field={{ label: 'Fundamental Rights Violated', type: 'textarea', required: true }}
+          field={{ label: 'Fundamental Rights Violated', type: 'textarea', required: false }}
           value={form.fundamental_rights} 
           onChange={handleChange('fundamental_rights')} 
           error={errors.fundamental_rights} 
@@ -764,7 +760,7 @@ export default function NewCasePage() {
       {selectedCaseType === 'Property Dispute' && (
         <>
           <DynamicInput 
-            field={{ label: 'Ownership Basis (Sale Deed, Will, Inheritance, etc.)', type: 'textarea', required: true }}
+            field={{ label: 'Ownership Basis (Sale Deed, Will, Inheritance, etc.)', type: 'textarea', required: false }}
             value={form.ownership_basis} 
             onChange={handleChange('ownership_basis')} 
             error={errors.ownership_basis} 
@@ -798,7 +794,7 @@ export default function NewCasePage() {
         </div>
         <div className="review-section">
           <h4>Incident Date</h4>
-          <p>{form.incident_date || 'Not provided'}</p>
+          <p>{form.incident_date || 'Not given. Taken from your facts if they state it, otherwise left open.'}</p>
         </div>
         <div className="review-section full-width">
           <h4>Relief Sought</h4>
@@ -827,8 +823,8 @@ export default function NewCasePage() {
     <Layout>
       <div className="page-wrap-md">
         <header className="page-header-center">
-          <h1>Initialize New Draft</h1>
-          <p>Select your case category and fill in the details to generate an AI-powered legal draft.</p>
+          <h1>New draft</h1>
+          <p>Fill in what you know. Anything you leave out is marked in the draft, not guessed.</p>
           <p>
             Prefer talking it through?{' '}
             <Link to="/cases/aichat" className="empty-link">
@@ -840,8 +836,16 @@ export default function NewCasePage() {
         <StepIndicator currentStep={step} totalSteps={totalSteps} steps={steps} />
 
         <div className="case-form-card">
-          <form onSubmit={handleSubmit} className="form-step" style={{ flex: 1 }}>
+          <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="form-step" style={{ flex: 1 }}>
             {renderCurrentStep()}
+
+            {step === totalSteps && (
+              <div className="writing-options">
+                <LanguageSelect value={language} onChange={setLanguage} />
+                <EngineSelect engines={engines} value={engine} onChange={setEngine} />
+                <Allowance allowance={allowance} noun="drafts" />
+              </div>
+            )}
 
             <div className="form-actions">
               <button
@@ -854,11 +858,11 @@ export default function NewCasePage() {
               </button>
 
               {step < totalSteps ? (
-                <button type="button" onClick={nextStep} className="btn-step-next">
+                <button key="next" type="button" onClick={nextStep} className="btn-step-next">
                   Next Step <ChevronRight size={18} />
                 </button>
               ) : (
-                <button type="submit" disabled={loading} className="btn-step-submit">
+                <button key="submit" type="submit" disabled={loading} className="btn-step-submit">
                   {loading ? (
                     <>
                       <div className="spinner" />

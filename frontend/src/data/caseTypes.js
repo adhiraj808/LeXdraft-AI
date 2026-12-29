@@ -142,35 +142,31 @@ export const CASE_TYPE_FIELDS = {
 export const JURISDICTION_FIELDS = {
   state: { 
     label: 'State', 
-    hint: 'Select your state', 
     required: true,
     type: 'select',  // Proper dropdown that opens on click
     options: [] // Will be populated from getStates()
   },
   district: { 
     label: 'District', 
-    hint: 'Select your district', 
     required: true,
     type: 'select',  // Proper dropdown that opens on click
     options: [] // Will be populated from getDistrictsForState()
   },
   court_name: { 
     label: 'Name of the Court', 
-    hint: 'Select your court', 
     required: true,
     type: 'select',  // Proper dropdown that opens on click
     options: [] // Will be populated from getCourtsForDistrict()
   },
   police_station: { 
     label: 'Police Station', 
-    hint: 'Select your police station', 
     required: false,
     type: 'select',  // Proper dropdown that opens on click
     options: [] // Will be populated from getPoliceStationsForDistrict()
   },
   sections_alleged: { 
     label: 'Statutes / Sections', 
-    hint: 'Comma separated (e.g., Section 138 NI Act, Section 420 IPC)', 
+    hint: 'Comma separated (e.g., Section 138 NI Act, Section 318 BNS)', 
     required: false 
   },
 };

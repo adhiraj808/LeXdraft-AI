@@ -42,7 +42,7 @@ export default function GoogleSignInButton() {
           const loadToast = toast.loading('Verifying with Google...')
           try {
             await googleLogin(credential)
-            toast.success('Welcome back, Counselor', { id: loadToast })
+            toast.success('Signed in', { id: loadToast })
             navigate('/dashboard')
           } catch (err) {
             toast.error(getErrorMessage(err, 'Google sign-in failed'), { id: loadToast })
@@ -86,6 +86,8 @@ export default function GoogleSignInButton() {
   if (!CLIENT_ID) return null
 
   return (
+    <>
+    <div className="auth-divider"><span>or</span></div>
     <div className="google-themed-wrap" ref={wrapRef}>
       <button type="button" className="google-themed-btn" disabled={!ready} tabIndex={-1} aria-hidden="true">
         <GLogo />
@@ -93,5 +95,6 @@ export default function GoogleSignInButton() {
       </button>
       <div ref={boxRef} className="google-real-overlay" aria-hidden="true" />
     </div>
+    </>
   )
 }

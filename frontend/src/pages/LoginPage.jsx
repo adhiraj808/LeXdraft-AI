@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '../services/api'
-import { Sun, Moon, Scale, Mail, Lock, ArrowRight, Shield, Award, Zap, FileCheck } from 'lucide-react'
+import { Sun, Moon, Scale, User, Lock, ArrowRight, Shield, Award, Zap } from 'lucide-react'
 import GoogleSignInButton from '../components/GoogleSignInButton'
 
 export default function LoginPage() {
@@ -17,13 +17,13 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
-    const loadToast = toast.loading('Verifying Credentials...')
+    const loadToast = toast.loading('Signing in...')
     try {
       await login(form.username, form.password)
-      toast.success('Welcome back, Counselor', { id: loadToast })
+      toast.success('Signed in', { id: loadToast })
       navigate('/dashboard')
     } catch (err) {
-      toast.error(getErrorMessage(err, 'Authentication Failed'), { id: loadToast })
+      toast.error(getErrorMessage(err, 'Could not sign in'), { id: loadToast })
     } finally {
       setLoading(false)
     }
@@ -56,9 +56,9 @@ export default function LoginPage() {
 
               <div className="auth-feature-list animate-fade-up stagger-2">
                 {[
-                  { icon: Shield, title: "Enterprise Security", text: "Bank-grade encryption for all client matters." },
-                  { icon: Zap, title: "AI-Accelerated", text: "Reduce drafting time by up to 70% with intelligent precedents." },
-                  { icon: Award, title: "Optimized for High Court", text: "Formatting and logic aligned with strict judicial standards." }
+                  { icon: Shield, title: "Only your facts", text: "Missing names, amounts and dates stay marked in the draft. They are not guessed." },
+                  { icon: Zap, title: "Works without internet", text: "A local model or the template writes when the cloud cannot be reached." },
+                  { icon: Award, title: "English, Hindi and Hinglish", text: "Type or speak the way you talk, and get a draft in English or Hindi." }
                 ].map((item, i) => (
                   <div key={i} className="auth-feature">
                     <div className="auth-feature-icon">
@@ -85,69 +85,56 @@ export default function LoginPage() {
 
             <div className="auth-form-wrap">
               <div style={{ marginBottom: '3rem' }}>
-                <h3 className="auth-form-title">Secure Authentication</h3>
-                <p className="auth-form-subtitle">Enter your credentials to access the secure drafting environment.</p>
+                <h3 className="auth-form-title">Sign in</h3>
+                <p className="auth-form-subtitle">Open your drafts and legal questions.</p>
               </div>
 
               <form onSubmit={handleSubmit} className="auth-form">
                 <div className="auth-form-group">
-                  <label className="auth-label">Identification</label>
+                  <label className="auth-label" htmlFor="login-username">Username</label>
                   <div className="auth-input-wrap">
-                    <Mail className="auth-input-icon" size={20} />
+                    <User className="auth-input-icon" size={20} />
                     <input
+                      id="login-username"
                       type="text"
+                      autoComplete="username"
                       value={form.username}
                       onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
                       className="auth-input"
-                      placeholder="Username"
                       required
                     />
                   </div>
                 </div>
 
                 <div className="auth-form-group">
-                  <div className="auth-row">
-                    <label className="auth-label" style={{ marginBottom: 0 }}>Access Key</label>
-                    <a href="#" className="auth-inline-link">Reset Key</a>
-                  </div>
+                  <label className="auth-label" htmlFor="login-password">Password</label>
                   <div className="auth-input-wrap">
                     <Lock className="auth-input-icon" size={20} />
                     <input
+                      id="login-password"
                       type="password"
+                      autoComplete="current-password"
                       value={form.password}
                       onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
                       className="auth-input"
-                      placeholder="••••••••"
                       required
                     />
                   </div>
                 </div>
 
-                <div className="auth-checkbox-row">
-                  <input type="checkbox" id="remember" />
-                  <label htmlFor="remember">Remember this device</label>
-                </div>
-
                 <button type="submit" disabled={loading} className="auth-submit">
-                  <span>{loading ? 'Verifying...' : 'Initialize Access'}</span>
+                  <span>{loading ? 'Signing in...' : 'Sign in'}</span>
                   {!loading && <ArrowRight size={22} />}
                 </button>
               </form>
 
-              <div className="auth-divider"><span>or</span></div>
               <GoogleSignInButton />
-
-              <div className="auth-security-badges">
-                <span className="auth-security-badge"><Lock size={13} /> AES-256</span>
-                <span className="auth-security-badge-sep" />
-                <span className="auth-security-badge"><FileCheck size={13} /> Compliance Ready</span>
-              </div>
 
               <div className="auth-footer">
                 <p>
-                  Don't have a secure ID?{' '}
+                  No account yet?{' '}
                   <Link to="/register">
-                    Request Account
+                    Create an account
                   </Link>
                 </p>
               </div>

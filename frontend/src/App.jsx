@@ -11,6 +11,7 @@ import NewChatPage from './pages/NewChatPage'
 import CaseListPage from './pages/CaseListPage'
 import CaseDetailPage from './pages/CaseDetailPage'
 import AdminPage from './pages/AdminPage'
+import AdvicePage from './pages/AdvicePage'
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/cases/new" element={<ProtectedRoute><NewCasePage /></ProtectedRoute>} />
           <Route path="/cases/aichat" element={<ProtectedRoute><NewChatPage /></ProtectedRoute>} />
           <Route path="/cases/:id" element={<ProtectedRoute><CaseDetailPage /></ProtectedRoute>} />
+          <Route path="/advice" element={<ProtectedRoute><AdvicePage /></ProtectedRoute>} />
           <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

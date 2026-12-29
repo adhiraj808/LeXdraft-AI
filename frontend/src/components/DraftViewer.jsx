@@ -1,59 +1,94 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { engineName } from '../utils/format'
+import '../styles/writing.css'
+
 const SECTIONS = [
-  { key:'title_block',        label:'Title Block & Case Caption',           num:'I'   },
-  { key:'complaint_body',     label:'Complaint — Most Respectfully Showeth',num:'II'  },
-  { key:'prayer',             label:'Prayer',                               num:'III' },
-  { key:'list_of_witnesses',  label:'List of Witnesses',                    num:'IV'  },
-  { key:'list_of_documents',  label:'List of Documents',                    num:'V'   },
-  { key:'affidavit',          label:'Affidavit',                            num:'VI'  },
-  { key:'evidence_affidavit', label:'Evidence by Way of Affidavit',         num:'VII' },
+  ['title_block', 'Title and parties', 'शीर्षक एवं पक्षकार'],
+  ['complaint_body', 'Facts of the case', 'प्रकरण के तथ्य'],
+  ['prayer', 'Prayer', 'प्रार्थना'],
+  ['list_of_witnesses', 'List of witnesses', 'साक्षियों की सूची'],
+  ['list_of_documents', 'List of documents', 'दस्तावेजों की सूची'],
+  ['affidavit', 'Affidavit', 'शपथ-पत्र'],
+  ['evidence_affidavit', 'Evidence by affidavit', 'शपथ-पत्र द्वारा साक्ष्य'],
 ]
-function Section({ num, label, sectionKey, content, onRegenerate }) {
-  const [open, setOpen] = useState(true)
-  const [regenOpen, setRegenOpen] = useState(false)
-  const [ctx, setCtx] = useState('')
+
+const MARKER = /\[TO BE CONFIRMED: ([^\]]+)\]/g
+
+/** The section's text with every open fact highlighted. */
+function withMarkers(text) {
+  const parts = []
+  let last = 0
+  for (const match of text.matchAll(MARKER)) {
+    parts.push(text.slice(last, match.index))
+    parts.push(<mark key={match.index} className="missing-mark" title="Fill this in before filing">{match[1]}</mark>)
+    last = match.index + match[0].length
+  }
+  parts.push(text.slice(last))
+  return parts
+}
+
+function DraftPart({ id, title, text, source, language, onRegenerate }) {
+  const [editing, setEditing] = useState(false)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setBusy(true)
+    const applied = await onRegenerate(id, note.trim())
+    setBusy(false)
+    if (applied) {
+      setEditing(false)
+      setNote('')
+    }
+  }
+
   return (
-    <div style={{ border:'1px solid var(--border)', borderRadius:8, overflow:'hidden', marginBottom:10 }}>
-      <div onClick={() => setOpen(o => !o)} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 18px', background:'var(--navy-3)', cursor:'pointer', userSelect:'none' }}>
-        <span style={{ fontFamily:'DM Mono, monospace', fontSize:10, color:'var(--gold)', opacity:0.6, width:28, flexShrink:0 }}>{num}</span>
-        <span style={{ fontSize:11, letterSpacing:'0.08em', textTransform:'uppercase', color:'var(--cream-dim)', flex:1 }}>{label}</span>
-        <div onClick={e => { e.stopPropagation(); setRegenOpen(o => !o) }}
-          style={{ display:'flex', alignItems:'center', fontSize:11, color:'var(--gold)', opacity:0.6, padding:'2px 8px', border:'1px solid var(--border-strong)', borderRadius:4, cursor:'pointer', lineHeight:1.6 }}
-          onMouseEnter={e => e.currentTarget.style.opacity=1} onMouseLeave={e => e.currentTarget.style.opacity=0.6}>Regenerate</div>
-        <span style={{ color:'var(--cream-dim)', opacity:0.3, display:'inline-flex', alignItems:'center', lineHeight:0, transition:'transform 0.2s', transform:open?'rotate(180deg)':'none' }}><ChevronDown size={14} /></span>
-      </div>
-      {regenOpen && (
-        <div style={{ padding:'12px 18px', background:'rgba(201,168,76,0.05)', borderBottom:'1px solid var(--border)', display:'flex', gap:8 }}>
-          <input value={ctx} onChange={e => setCtx(e.target.value)} placeholder="Optional: additional instructions..." className="input-dark" style={{ flex:1, borderRadius:5, padding:'7px 12px', fontSize:13 }} />
-          <button onClick={() => { onRegenerate(sectionKey, ctx); setRegenOpen(false); setCtx('') }} className="btn-gold" style={{ borderRadius:5, padding:'7px 16px', fontSize:12, border:'none', cursor:'pointer' }}>Generate</button>
-          <button onClick={() => setRegenOpen(false)} style={{ background:'transparent', border:'1px solid var(--border)', borderRadius:5, padding:'7px 12px', fontSize:12, color:'var(--cream-dim)', cursor:'pointer' }}>Cancel</button>
+    <details className="draft-part" open>
+      <summary>
+        <h3>{title}</h3>
+        {source && source !== 'template' && <small>{engineName(source)}</small>}
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <pre lang={language}>{text ? withMarkers(text) : 'This section is empty.'}</pre>
+      {editing ? (
+        <form className="draft-edit" onSubmit={submit}>
+          <input
+            autoFocus
+            className="field-input"
+            aria-label={`What to change in ${title}`}
+            placeholder="What should change? For example: add interim relief"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <button className="btn-solid" disabled={busy || !note.trim()}>{busy ? 'Changing…' : 'Change section'}</button>
+          <button type="button" className="btn-plain" onClick={() => setEditing(false)}>Cancel</button>
+        </form>
+      ) : (
+        <div className="draft-edit">
+          <button type="button" className="btn-plain" onClick={() => setEditing(true)}>Change this section</button>
         </div>
       )}
-      {open && (
-        <div style={{ padding:'28px 32px', background:'var(--navy-2)' }}>
-          {content
-            ? <pre style={{ fontFamily:'Cormorant Garamond, serif', fontSize:14, lineHeight:2, color:'var(--cream)', whiteSpace:'pre-wrap', wordBreak:'break-word', margin:0 }}>{content}</pre>
-            : <p style={{ fontSize:12, color:'var(--cream-dim)', opacity:0.35, fontStyle:'italic', margin:0 }}>No content generated for this section.</p>}
-        </div>
-      )}
-    </div>
+    </details>
   )
 }
-export default function DraftViewer({ draft, onRegenerate }) {
-  if (!draft) return (
-    <div style={{ textAlign:'center', padding:'60px 0', border:'1px dashed var(--border)', borderRadius:12 }}>
-      <div style={{ fontFamily:'Cormorant Garamond, serif', fontSize:20, color:'var(--cream-dim)', opacity:0.4 }}>Draft not yet generated</div>
-    </div>
-  )
+
+export default function DraftViewer({ draft, language = 'en', onRegenerate }) {
+  if (!draft) return <p className="origin">There is no draft yet.</p>
+  const sources = draft.sections?._section_sources || {}
   return (
-    <div>
-      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16, padding:'10px 14px', background:'rgba(201,168,76,0.04)', border:'1px solid var(--border)', borderRadius:6 }}>
-        <span style={{ fontSize:10, color:'var(--gold)', letterSpacing:'0.1em', textTransform:'uppercase' }}>Format</span>
-        <span style={{ fontSize:11, color:'var(--cream-dim)', opacity:0.55 }}>Indian Court Complaint — 7 sections: Title Block → Complaint Body → Prayer → Witnesses → Documents → Affidavit → Evidence</span>
-      </div>
-      {SECTIONS.map(({ key, label, num }) => (
-        <Section key={key} num={num} label={label} sectionKey={key} content={draft.sections?.[key]} onRegenerate={onRegenerate} />
+    <div className="draft-sections">
+      {SECTIONS.map(([id, english, hindi]) => (
+        <DraftPart
+          key={id}
+          id={id}
+          title={language === 'hi' ? hindi : english}
+          text={draft.sections?.[id]}
+          source={sources[id]}
+          language={language}
+          onRegenerate={onRegenerate}
+        />
       ))}
     </div>
   )

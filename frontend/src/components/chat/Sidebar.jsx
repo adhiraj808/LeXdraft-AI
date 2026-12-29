@@ -1,11 +1,11 @@
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
-import { casesAPI } from '../../services/api'
 import { Icon } from './Icons'
 
 const navItems = [
   { icon: 'Folder', label: 'My Cases', href: '/cases' },
   { icon: 'New', label: 'New Case (Form)', href: '/cases/new' },
+  { icon: 'Message', label: 'Legal Advice', href: '/advice' },
 ]
 
 export function Sidebar({ isOpen, onClose, onNavigate, recents, onNewChat, onSelectRecent }) {

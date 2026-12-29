@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { casesAPI } from '../services/api'
+import { casesAPI, getErrorMessage } from '../services/api'
 import toast from 'react-hot-toast'
 
 export function useCaseList() {
@@ -59,27 +59,27 @@ export function useCaseDetail(caseId) {
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [polling, fetch])
 
-  const regenerate = async (section, additionalContext) => {
+  /** Resolves to true when the section was changed. */
+  const regenerate = async (section, instruction) => {
     try {
-      toast.loading(`Regenerating ${section}...`, { id: 'regen' })
-      const { data } = await casesAPI.regenerate(caseId, section, additionalContext)
-      // "all" is queued in the background: the response is only a status, the
-      // draft arrives later. Just refetch - the poller will refresh the view.
+      toast.loading(section === 'all' ? 'Starting again…' : 'Changing the section…', { id: 'regen' })
+      const { data } = await casesAPI.regenerate(caseId, section, instruction)
       if (section === 'all') {
-        toast.success('Regeneration queued', { id: 'regen' })
+        // Queued in the background: the poller shows the draft when it is ready.
+        toast.success('The draft is being written again', { id: 'regen' })
         fetch()
-        return
+        return true
       }
-      setCaseData(prev => prev ? {
-        ...prev,
-        draft: prev.draft ? {
-          ...prev.draft,
-          sections: { ...prev.draft.sections, [section]: data.content }
-        } : prev.draft
-      } : prev)
-      toast.success('Section regenerated', { id: 'regen' })
-    } catch {
-      toast.error('Regeneration failed', { id: 'regen' })
+      if (!data.instruction_applied) {
+        toast.error('No AI is available to make this change. The section was left as it is.', { id: 'regen', duration: 7000 })
+        return false
+      }
+      await fetch()
+      toast.success('Section changed', { id: 'regen' })
+      return true
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'The section could not be changed.'), { id: 'regen' })
+      return false
     }
   }
 

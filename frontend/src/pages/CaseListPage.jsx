@@ -1,23 +1,23 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import ConfirmDialog from '../components/ConfirmDialog'
 import Layout from '../components/Layout'
 import StatusBadge from '../components/StatusBadge'
 import CaseTypeBadge from '../components/CaseTypeBadge'
 import { useCaseList } from '../hooks/useCase'
 import { casesAPI } from '../services/api'
-import { Plus, Trash2, Search, FileText, Filter, MoreVertical } from 'lucide-react'
+import { Plus, Trash2, Search, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export default function CaseListPage() {
   const { cases, loading, refetch } = useCaseList()
   const [deleting, setDeleting] = useState(null)
   const [search, setSearch] = useState('')
+  const [type, setType] = useState('')
+  const [ask, setAsk] = useState(null)
   const navigate = useNavigate()
 
-  const handleDelete = async (id, e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (!confirm('Delete this case and its draft? This cannot be undone.')) return
+  const remove = async (id) => {
     setDeleting(id)
     try {
       await casesAPI.delete(id)
@@ -30,22 +30,35 @@ export default function CaseListPage() {
     }
   }
 
+  const askToRemove = (c, e) => {
+    e.stopPropagation()
+    setAsk({
+      title: 'Delete this case?',
+      body: `"${c.title}" and its draft will be deleted. This cannot be undone.`,
+      action: 'Delete case',
+      danger: true,
+      run: () => remove(c.id),
+    })
+  }
+
+  const types = [...new Set(cases.map(c => c.case_type).filter(Boolean))].sort()
+  const words = search.trim().toLowerCase()
   const filteredCases = cases.filter(c =>
-    c.title.toLowerCase().includes(search.toLowerCase()) ||
-    c.case_type?.toLowerCase().includes(search.toLowerCase())
+    (!type || c.case_type === type) &&
+    (c.title.toLowerCase().includes(words) || c.case_type?.toLowerCase().includes(words))
   )
 
   return (
     <Layout>
       <header className="list-page-header animate-fade-up">
         <div>
-          <h1>My Legal Archives</h1>
+          <h1>My cases</h1>
           <p className="list-page-count">
-            <strong className="font-mono">{cases.length}</strong> Total drafts indexed
+            {cases.length} {cases.length === 1 ? 'draft' : 'drafts'}
           </p>
         </div>
         <Link to="/cases/new" className="btn btn-accent">
-          <Plus size={18} /> New Case Draft
+          <Plus size={18} /> New draft
         </Link>
       </header>
 
@@ -53,16 +66,18 @@ export default function CaseListPage() {
         <div className="search-box">
           <Search className="field-icon" size={18} />
           <input
-            type="text"
-            placeholder="Search by title or case type..."
+            type="search"
+            aria-label="Search by title or case type"
+            placeholder="Search by title or case type"
             className="text-input"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <button className="toolbar-btn">
-          <Filter size={18} /> Filter
-        </button>
+        <select className="toolbar-btn" aria-label="Case type" value={type} onChange={e => setType(e.target.value)}>
+          <option value="">All case types</option>
+          {types.map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
       </div>
 
       {loading ? (
@@ -84,13 +99,15 @@ export default function CaseListPage() {
           <div className="empty-icon-wrap">
             <FileText size={32} className="empty-icon" style={{ margin: 0 }} />
           </div>
-          <h2 className="empty-title">No records found</h2>
+          <h2 className="empty-title">{cases.length ? 'No matching drafts' : 'No drafts yet'}</h2>
           <p className="empty-body">
-            {search ? `We couldn't find any results for "${search}"` : "You haven't initiated any legal drafts yet."}
+            {cases.length ? 'Nothing matches this search and case type.' : 'Your drafts will be listed here.'}
           </p>
-          <Link to="/cases/new" className="empty-link">
-            <Plus size={16} /> Create your first case
-          </Link>
+          {cases.length === 0 && (
+            <Link to="/cases/new" className="empty-link">
+              <Plus size={16} /> Write your first draft
+            </Link>
+          )}
         </div>
       ) : (
         <div className="case-list animate-fade-up stagger-2">
@@ -107,7 +124,7 @@ export default function CaseListPage() {
 
               <div className="case-row-info">
                 <h3 className="case-row-title truncate">
-                  {c.title}
+                  <Link to={`/cases/${c.id}`} onClick={e => e.stopPropagation()}>{c.title}</Link>
                 </h3>
                 <div className="case-row-meta">
                   <span>ID: {c.id.slice(0, 8)}</span>
@@ -123,21 +140,20 @@ export default function CaseListPage() {
 
               <div className="case-row-actions">
                 <button
-                  onClick={(e) => handleDelete(c.id, e)}
+                  onClick={(e) => askToRemove(c, e)}
                   disabled={deleting === c.id}
                   className="btn-icon"
+                  aria-label={`Delete ${c.title}`}
                   title="Delete case"
                 >
                   <Trash2 size={16} />
                 </button>
-                <div className="btn-icon" style={{ cursor: 'default' }}>
-                  <MoreVertical size={16} />
-                </div>
               </div>
             </div>
           ))}
         </div>
       )}
+      <ConfirmDialog ask={ask} onClose={() => setAsk(null)} />
     </Layout>
   )
 }

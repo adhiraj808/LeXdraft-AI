@@ -1,12 +1,14 @@
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
-import { Sun, Moon } from 'lucide-react'
+import { Menu, Moon, Sun, X } from 'lucide-react'
 
 const NAV = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/cases/new', label: 'New Draft' },
   { to: '/cases/aichat', label: 'AI Chat' },
+  { to: '/advice', label: 'Legal Advice' },
   { to: '/cases', label: 'My Cases' },
 ]
 
@@ -17,7 +19,9 @@ export default function Layout({ children }) {
   const navigate = useNavigate()
 
   // Admin nav item only for admin users
-  const adminNav = user && user.role === 'admin' ? { to: '/admin', label: 'Admin' } : null
+  const links = user?.role === 'admin' ? [...NAV, { to: '/admin', label: 'Admin' }] : NAV
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => setMenuOpen(false), [location])
 
   return (
     <div className="app-shell">
@@ -38,28 +42,15 @@ export default function Layout({ children }) {
             </span>
           </Link>
 
-          <nav className="main-nav">
-            {NAV.map(({ to, label }) => {
+          <nav className={`main-nav${menuOpen ? ' is-open' : ''}`} id="main-nav" aria-label="Main">
+            {links.map(({ to, label }) => {
               const active = location.pathname === to
               return (
-                <Link
-                  key={to}
-                  to={to}
-                  className={`nav-link ${active ? 'active' : ''}`}
-                >
+                <Link key={to} to={to} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
                   {label}
                 </Link>
               )
             })}
-            {adminNav && (
-              <Link
-                key={adminNav.to}
-                to={adminNav.to}
-                className={`nav-link ${location.pathname === adminNav.to ? 'active' : ''}`}
-              >
-                {adminNav.label}
-              </Link>
-            )}
           </nav>
 
           <div className="header-actions">
@@ -76,6 +67,16 @@ export default function Layout({ children }) {
             >
               Sign out
             </button>
+            <button
+              type="button"
+              className="menu-button"
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-expanded={menuOpen}
+              aria-controls="main-nav"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </div>
       </header>
@@ -85,7 +86,7 @@ export default function Layout({ children }) {
       </main>
 
       <footer className="app-footer">
-        <span>LexDraft AI — Academic Use Only — Not Legal Advice v0.1</span>
+        <span>LexDraft AI is for academic use. It does not replace a lawyer.</span>
         <span className="footer-sep">·</span>
         <a
           href="https://github.com/adhiraj808/LeXdraft-AI/blob/main/LICENSE.md"

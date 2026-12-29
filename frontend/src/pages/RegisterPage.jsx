@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '../services/api'
-import { Sun, Moon, Scale, Mail, Lock, User, UserPlus, ArrowRight, CheckCircle2, FileCheck } from 'lucide-react'
+import { Sun, Moon, Scale, Mail, Lock, User, UserPlus, ArrowRight, CheckCircle2 } from 'lucide-react'
 import GoogleSignInButton from '../components/GoogleSignInButton'
 
 export default function RegisterPage() {
@@ -17,13 +17,13 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
-    const loadToast = toast.loading('Creating Secure Identity...')
+    const loadToast = toast.loading('Creating your account...')
     try {
       await register(form)
-      toast.success('Account Activated. Please Sign In.', { id: loadToast })
+      toast.success('Account created. Sign in to continue.', { id: loadToast })
       navigate('/login')
     } catch (err) {
-      toast.error(getErrorMessage(err, 'Registration failed'), { id: loadToast })
+      toast.error(getErrorMessage(err, 'Could not create the account'), { id: loadToast })
     } finally {
       setLoading(false)
     }
@@ -43,41 +43,41 @@ export default function RegisterPage() {
 
             <div className="auth-form-wrap">
               <div style={{ marginBottom: '2.5rem' }}>
-                <h2 className="auth-form-title" style={{ fontSize: '2.25rem' }}>Join the Archives</h2>
-                <p className="auth-form-subtitle">Create your legal professional account.</p>
+                <h2 className="auth-form-title" style={{ fontSize: '2.25rem' }}>Create an account</h2>
+                <p className="auth-form-subtitle">For drafting court papers and asking legal questions.</p>
               </div>
 
               <form onSubmit={handleSubmit} className="auth-form auth-form--compact">
                 <div className="auth-form-grid">
                   <div>
-                    <label className="auth-label">Full Name</label>
+                    <label className="auth-label" htmlFor="reg-name">Full name</label>
                     <div className="auth-input-wrap">
                       <User className="auth-input-icon" size={18} />
-                      <input type="text" value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} className="auth-input auth-input--compact" placeholder="Counsel Name" />
+                      <input id="reg-name" type="text" autoComplete="name" value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} className="auth-input auth-input--compact" />
                     </div>
                   </div>
 
                   <div>
-                    <label className="auth-label">Email Address</label>
+                    <label className="auth-label" htmlFor="reg-email">Email</label>
                     <div className="auth-input-wrap">
                       <Mail className="auth-input-icon" size={18} />
-                      <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="auth-input auth-input--compact" placeholder="advocate@court.in" required />
+                      <input id="reg-email" type="email" autoComplete="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="auth-input auth-input--compact" required />
                     </div>
                   </div>
 
                   <div>
-                    <label className="auth-label">Unique Username</label>
+                    <label className="auth-label" htmlFor="reg-username">Username</label>
                     <div className="auth-input-wrap">
                       <UserPlus className="auth-input-icon" size={18} />
-                      <input type="text" value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} className="auth-input auth-input--compact" placeholder="counsel_24" required />
+                      <input id="reg-username" type="text" autoComplete="username" value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} className="auth-input auth-input--compact" required />
                     </div>
                   </div>
 
                   <div>
-                    <label className="auth-label">Access Password</label>
+                    <label className="auth-label" htmlFor="reg-password">Password (at least 8 characters)</label>
                     <div className="auth-input-wrap">
                       <Lock className="auth-input-icon" size={18} />
-                      <input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className="auth-input auth-input--compact" placeholder="••••••••" required />
+                      <input id="reg-password" type="password" autoComplete="new-password" minLength={8} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className="auth-input auth-input--compact" required />
                     </div>
                   </div>
                 </div>
@@ -93,20 +93,13 @@ export default function RegisterPage() {
                 </div>
               </form>
 
-              <div className="auth-divider"><span>or</span></div>
               <GoogleSignInButton />
-
-              <div className="auth-security-badges">
-                <span className="auth-security-badge"><Lock size={13} /> AES-256</span>
-                <span className="auth-security-badge-sep" />
-                <span className="auth-security-badge"><FileCheck size={13} /> Compliance Ready</span>
-              </div>
 
               <div className="auth-footer">
                 <p>
-                  Already have access?{' '}
+                  Already have an account?{' '}
                   <Link to="/login">
-                    Sign in here
+                    Sign in
                   </Link>
                 </p>
               </div>
@@ -124,16 +117,16 @@ export default function RegisterPage() {
                 <span className="auth-brand-name">Lex<span className="brand-accent">Draft</span> AI</span>
               </div>
 
-              <h1 className="auth-headline" style={{ fontSize: '3rem', marginBottom: '2rem' }}>
+              <h1 className="auth-headline">
                 Unlock the <span className="auth-headline-accent">Standard</span> in Legal Automation.
               </h1>
 
               <div className="auth-feature-list">
                 {[
-                  "Draft high-quality complaints in seconds",
-                  "Automated Indian Statute referencing",
-                  "Secure, private case management",
-                  "Verified RAG-enhanced accuracy"
+                  "Court drafts from facts told in your own words",
+                  "Legal advice in English, Hindi and Hinglish",
+                  "Your cases visible only to you and the administrator",
+                  "Missing facts are marked, not guessed"
                 ].map((text, i) => (
                   <div key={i} className="auth-feature-card">
                     <CheckCircle2 size={24} className="auth-headline-accent" />

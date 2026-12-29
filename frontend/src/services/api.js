@@ -65,28 +65,38 @@ export const casesAPI = {
   regenerate: (id, section, additionalContext = null) =>
     api.post(`/cases/${id}/regenerate`, { section, additional_context: additionalContext }),
   exportPdf: (id) => api.get(`/cases/${id}/export/pdf`, { responseType: 'blob' }),
-  getModels: () => api.get('/admin/models-public'),
-  ask: (data) => api.post('/ask', data),
 }
 
 export const healthAPI = { check: () => api.get('/health') }
 
+export const aiAPI = {
+  engines: () => api.get('/ai/engines'),
+  limits: () => api.get('/ai/limits'),
+}
+
+export const adviceAPI = {
+  ask: (data) => api.post('/advice/ask', data),
+  history: (skip = 0, limit = 20) => api.get('/advice/history', { params: { skip, limit } }),
+  delete: (id) => api.delete(`/advice/${id}`),
+  clear: () => api.delete('/advice/history'),
+}
+
 export const adminAPI = {
-  users: () => api.get('/admin/users'),
+  overview: (days) => api.get('/admin/overview', { params: { days } }),
+  users: (params) => api.get('/admin/users', { params }),
   setRole: (id, role) => api.patch(`/admin/users/${id}`, { role }),
   deleteUser: (id) => api.delete(`/admin/users/${id}`),
-  cases: (skip = 0, limit = 100) => api.get(`/admin/cases?skip=${skip}&limit=${limit}`),
-  deleteCase: (id) => api.delete(`/admin/cases/${id}`),
-  reprocess: (id) => api.post(`/admin/cases/${id}/reprocess`),
-  status: () => api.get('/admin/status'),
-  toggleLLM: () => api.post('/admin/toggle-llm'),
-  setModel: (model) => api.post('/admin/set-model', { model }),
-  addModel: (model) => api.post('/admin/add-model', model),
-  deleteModel: (id) => api.delete(`/admin/models/${id}`),
-  getModels: () => api.get('/admin/models'),
-  blockUser: (userId, removeData = false) => api.post('/admin/block-user', { user_id: userId, remove_data: removeData }),
+  blockUser: (userId) => api.post('/admin/block-user', { user_id: userId, remove_data: false }),
   unblockUser: (userId) => api.post('/admin/unblock-user', { user_id: userId }),
   deleteUserData: (userId) => api.post('/admin/delete-user-data', { user_id: userId }),
+  cases: (params) => api.get('/admin/cases', { params }),
+  deleteCase: (id) => api.delete(`/admin/cases/${id}`),
+  reprocess: (id) => api.post(`/admin/cases/${id}/reprocess`),
+  ai: () => api.get('/admin/ai'),
+  updateAi: (data) => api.patch('/admin/ai', data),
+  addModel: (model) => api.post('/admin/ai/models', model),
+  deleteModel: (id) => api.delete(`/admin/ai/models/${id}`),
+  testEngine: (id) => api.post(`/admin/ai/test/${id}`),
 }
 
 export default api

@@ -12,7 +12,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <Toaster
         position="top-right"
         toastOptions={{
-          style: { fontFamily: 'Inter, sans-serif', fontSize: '14px' },
+          style: { fontFamily: 'inherit', fontSize: '14px' },
           success: { duration: 3000 },
           error: { duration: 5000 },
         }}
