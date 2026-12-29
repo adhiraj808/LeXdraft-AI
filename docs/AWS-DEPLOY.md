@@ -10,8 +10,8 @@ Target architecture (managed services everywhere, no servers to patch):
         └───────────┬───────────────────┘
                     |
         ┌───────────┴───────────┐
-        |    ECS Fargate task   |   backend (gunicorn, 1 worker) + optional ML sidecar
-        |     (API only)        |
+        |   ECS Fargate tasks   |   backend (gunicorn, 1 process)
+        |                       |   worker (arq, writes the drafts; only with Redis)
         └───────┬───────┬───────┘
                 |       |
         ┌───────┴──┐ ┌──┴──────────┐
@@ -45,14 +45,21 @@ option — it is one deployable unit and there is no CORS at all.
 | **Low memory** | lightweight image (`requirements-base.txt`), 1 gunicorn worker, lazy ML imports, `PYTHONDONTWRITEBYTECODE=1`, `.dockerignore` excludes `venv/`, `.cache/`, `*.gguf` | `backend/Dockerfile`, `.dockerignore`, `docker-compose.yml` |
 | **`/docs` in production** | `DOCS_ENABLED=false` | `backend/app/core/config.py` |
 
-Two things you must decide **before** deploying:
+Three things you must decide **before** deploying:
 
-1. **Workers.** Draft generation runs as an in-process `asyncio` background task,
-   so keep **gunicorn `--workers 1`** (the image default). Two workers each run
-   their own uncoordinated draft queue and duplicate work. Scale horizontally
-   instead (more tasks behind the ALB), and set `RATE_LIMIT_STORAGE_URI` to your
-   Redis so rate limits are shared.
-2. **The JWT secret.** `SECRET_KEY` must be ≥ 32 characters and not a known
+1. **Who writes the drafts.** With Redis, the backend only puts a case into a queue
+   and a separate **worker** writes it. Then you must run the worker too (§6), or
+   every case stays on "pending". Without Redis (`REDIS_ENABLED=false`) the backend
+   writes the drafts itself and there is no worker.
+   Keep **gunicorn `--workers 1`** (the image default) in both cases. For more
+   load add tasks behind the ALB and set `RATE_LIMIT_STORAGE_URI` to your Redis so
+   the rate limits are shared.
+2. **The AI.** Give the backend and the worker a cloud key (`GROQ_API_KEY`, or
+   `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`). The offline model does not fit into
+   the 2 GB task below: it needs about 3.3 GB more in every task that uses it, and
+   its 3.1 GB file is not in the image. Set `ENABLE_LOCAL_LLM=false`; the template
+   still writes the draft when the cloud AI fails.
+3. **The JWT secret.** `SECRET_KEY` must be ≥ 32 characters and not a known
    default, or the app refuses to start with `DEBUG=false`.
 
 ---
@@ -114,7 +121,8 @@ aws ec2 authorize-security-group-ingress \
 
 You can skip this: the app falls back to a bounded in-process cache
 (`REDIS_FALLBACK_MAX_KEYS=500`). You *do* want real Redis if you run more than
-one task and care about shared rate limits or SSE progress pub/sub.
+one task: it holds the queue of drafts, the shared rate limits and the live
+progress of a draft.
 
 ```bash
 aws elasticache create-replication-group \
@@ -189,6 +197,7 @@ aws ecs register-task-definition --family legal-draft-backend \
         {"name":"REDIS_ENABLED","value":"true"},
         {"name":"REDIS_HOST","value":"<elasticache-endpoint>"},
         {"name":"REDIS_SSL","value":"true"},
+        {"name":"ENABLE_LOCAL_LLM","value":"false"},
         {"name":"DEBUG","value":"false"},
         {"name":"DOCS_ENABLED","value":"false"},
         {"name":"ALLOWED_HOSTS","value":"[\"api.example.com\"]"},
@@ -201,6 +210,9 @@ aws ecs register-task-definition --family legal-draft-backend \
   ]'
 ```
 
+- **Worker:** with Redis, register a second task definition with the same image,
+  secrets and environment, no port and no health check, and this command:
+  `["arq","app.workers.case_worker.WorkerSettings"]`. Run it as its own ECS service.
 - **Health check path:** `/api/v1/health/live` — it touches no dependency, so a
   database blip never gets the container killed. Point the ALB target-group
   health check there too (this is why the Host guard exempts that path: ALB
@@ -230,7 +242,9 @@ aws ecs register-task-definition --family legal-draft-backend \
 | `REDIS_HOST` / `REDIS_PORT` | ElastiCache endpoint |
 | `REDIS_SSL` | `true` (in-transit encryption) |
 | `REDIS_PASSWORD` | ElastiCache AUTH token |
-| `REDIS_ENABLED` | `false` to run with no Redis at all |
+| `REDIS_ENABLED` | `false` to run with no Redis and no worker |
+| `GROQ_API_KEY` | Secrets Manager; or `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` for another provider |
+| `ENABLE_LOCAL_LLM` | `false`, unless the task has the model file and about 3.3 GB more memory |
 | `RATE_LIMIT_STORAGE_URI` | `redis://...` when you have more than one task |
 | `ALLOWED_HOSTS` | `["api.example.com","*.example.com"]` |
 | `ALLOWED_ORIGINS` | `["https://app.example.com"]` |
@@ -262,10 +276,11 @@ pg_restore -h <rds-endpoint> -U legaluser -d legal_draft_db \
 |---|---|
 | RDS `db.t4g.micro` (free tier for 6 months), then `db.t4g.small` | $0 → ~$25–30 |
 | ElastiCache `cache.t4g.micro` | ~$12 |
-| ECS Fargate (1 vCPU / 2 GB, always on) | ~$30 |
+| ECS Fargate, backend (1 vCPU / 2 GB, always on) | ~$30 |
+| ECS Fargate, worker (only with Redis, same size) | ~$30 |
 | ALB | ~$16 + LCU |
 | Data transfer | ~$0.09/GB out |
-| **Total** | **~$80–100/month** after free tier |
+| **Total** | **~$115–120/month** after free tier; about $75 without Redis and worker |
 
 Cheaper alternative: a single `t3.small` **EC2** instance running
 `docker compose up` with the same images (~$15/month). Use the managed path
@@ -280,6 +295,7 @@ above when you want zero operational burden.
 - [ ] `ALLOWED_HOSTS` / `ALLOWED_ORIGINS` set to your domains
 - [ ] RDS: `POSTGRES_SSLMODE=require`, security group allows 5432 only from the task SG
 - [ ] ALB health check path = `/api/v1/health/live`
+- [ ] With Redis: the worker service runs, and a test case gets its draft
 - [ ] `RATE_LIMIT_STORAGE_URI` points at Redis if you run more than one task
 - [ ] HTTPS certificate (ACM) attached to the ALB listener
 - [ ] Rotate any key that has ever been pasted into a chat, commit message or

@@ -1,186 +1,185 @@
-# AI-Powered Legal Case Drafting System
+# LeXdraft-AI: legal case drafting
 
-An intelligent full-stack platform that accepts unstructured case facts, classifies the case type, extracts legal entities via NER, and generates professionally formatted legal drafts using spaCy + cloud LLMs (or hardcoded templates when no model is configured).
+Tell it what happened, in English, Hindi or Hinglish, and it writes a formatted legal draft or answers a legal
+question. A cloud AI writes when there is internet, a model on the same computer when there is not, and a fixed template
+when neither works.
 
-## Features
+![A finished draft](docs/proof/screenshots/draft.png)
 
-- **Automated Case Classification**: Keyword classifier (with optional transformer fallback) identifies the case type (Criminal, Civil, Family Law, Labour, Constitutional, Property Dispute) from raw facts.
-- **Named Entity Recognition (NER)**: spaCy extracts persons, organisations, dates, statutes, courts and money amounts.
-- **Dynamic Draft Generation**: OpenAI-compatible LLM providers (Groq, Hugging Face, any `/chat/completions` endpoint) or hardcoded case-type-aware templates. No LLM key = templates, no failure.
-- **RAG precedent retrieval** (optional): ChromaDB + all-MiniLM-L6-v2 embeddings, loaded lazily on first use.
-- **PDF Export**: ReportLab generates professional PDFs.
-- **Modern Dashboard & AI Chat**: React app with chat-based drafting, case list/detail, admin panel.
+**[Does it work? Screenshots, sample drafts and test results](docs/PROOF.md)**
 
-## Tech Stack
+> The drafts and answers are a starting point, not legal advice from a lawyer. Have an advocate check a draft before
+> it is filed.
 
-- **Backend**: FastAPI (Python 3.11/3.12), SQLAlchemy 2 async + asyncpg, Alembic, Pydantic Settings, JWT (python-jose + bcrypt), slowapi, ReportLab.
-- **Frontend**: React 18, Vite 8, React Router, Axios, Lucide React, custom CSS (no Tailwind), nginx (production).
-- **NLP / RAG**: spaCy (NER), transformers (optional, fine-tuned classifier), ChromaDB + sentence-transformers/ONNX (optional, RAG), llama-cpp-python (optional, local GGUF).
-- **Infra**: Docker + Docker Compose, PostgreSQL 15, Redis 7 (optional — in-process cache fallback).
-- **CI/CD**: GitHub Actions (tests/lint/build), GHCR on `main`.
+## What it does
 
-> **Memory note:** the default backend image installs only `requirements-base.txt`
-> (spaCy + template/cloud-LLM path, ~300–400 MB). Torch / transformers / ChromaDB
-> are **not** in that image — they live in `requirements-ml.txt` / `Dockerfile.ml`.
-> Importing torch alone costs ~0.3–0.5 GB RAM, so the split is what keeps the app lean.
+- **Drafts from plain words.** It finds the parties, dates, amounts and sections and works out the case type
+  (Criminal, Civil, Family Law, Labour, Constitutional, Property Dispute).
+- **Nothing the client did not say.** Every AI text is compared with the client's facts. If it mentions a bank, name,
+  amount, date or section that the client never did, it is not used. Missing facts stay open as
+  `[TO BE CONFIRMED: ...]`.
+- **Always an answer.** Cloud AI (Groq, Hugging Face or any `/chat/completions` endpoint), then the local model
+  (Gemma 4 E2B, or our own smaller fine-tuned Qwen3-1.7B), then the template.
+- **Legal advice.** A question in plain words gets the law, the next steps and the helpline, from checked notes on
+  15 topics.
+- **English, Hindi and Hinglish.** Typed or spoken (voice typing needs Chrome or Edge and internet). Drafts and PDFs
+  come in English or Hindi.
+- **Admin panel.** Which engine is writing, the rate limits of the AI provider and of each user, usage per day, users,
+  cases and AI settings.
 
-## Project Structure
+## Built with
 
-```
-legal_draft_system/
-├── backend/                  # FastAPI backend + ML/NLP
-│   ├── app/
-│   │   ├── api/routes/       # health, auth, cases, rag, admin
-│   │   ├── core/             # config, security, middleware, rate_limit, logging
-│   │   ├── db/               # postgres (SQLAlchemy) + redis_client
-│   │   ├── models/           # SQLAlchemy ORM models
-│   │   ├── schemas/          # Pydantic schemas
-│   │   ├── services/         # auth_service, case_service
-│   │   ├── nlp/              # pipeline, classifier, generator, llm_client, retriever
-│   │   └── utils/            # pdf_generator
-│   ├── alembic/              # migrations
-│   ├── tests/                # pytest (aiosqlite, mocked Redis/NLP)
-│   ├── main.py
-│   ├── requirements.txt                  # lightweight runtime (= requirements-base.txt)
-│   ├── requirements-base.txt             # runtime without ML
-│   ├── requirements-ml.txt               # ChromaDB only (RAG)
-│   ├── requirements-local-llm.txt        # llama-cpp-python (GGUF)
-│   ├── requirements-training.txt         # torch / transformers (training only)
-│   ├── requirements-dev.txt              # pytest, ruff, mypy
-│   ├── Dockerfile                        # lightweight backend (default)
-│   ├── Dockerfile.ml                     # ML-enabled backend (RAG/embeddings)
-│   └── .ruff.toml / .mypy.ini
-├── frontend/                 # React + Vite + nginx
-│   ├── src/                  # pages, components, hooks, services/api.js
-│   ├── nginx.conf            # prod proxy (/api/ → backend) + SPA fallback
-│   ├── vite.config.js
-│   └── Dockerfile
-├── docs/
-│   ├── LOCAL-POSTGRES-PGADMIN.md   # local PostgreSQL + pgAdmin 4 setup
-│   └── AWS-DEPLOY.md               # RDS / ElastiCache / ECS Fargate / ALB
-├── scripts/                  # init_db.sql, seed_data.py, download_models.py
-├── docker-compose.yml
-├── run-it.md                 # personal scratch notes (git-ignored, never commit)
-├── .env.example
-└── Makefile
-```
+- **Backend:** FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 15, Redis 7 (optional), arq, spaCy, ReportLab
+- **Frontend:** React 18, Vite 8, plain CSS, nginx
+- **AI:** Groq, Hugging Face or any OpenAI-compatible API; llama.cpp for the local model; ChromaDB (optional)
+- **CI:** GitHub Actions runs tests, ruff, mypy and both builds, and publishes the images to GHCR from `main`
 
-## Setup & Installation
+[PROJECT-STACK.md](PROJECT-STACK.md) explains how the parts work together.
 
-### Prerequisites
+## Run it with Docker
 
-- Docker + Docker Compose **(recommended)**, or
-- Python 3.11+ and Node.js 20+ for a native run
-- PostgreSQL 15+ if you run the backend natively — see `docs/LOCAL-POSTGRES-PGADMIN.md`
-
-### Quick Start with Docker
+You need Docker with Docker Compose.
 
 ```bash
 git clone https://github.com/adhiraj808/LeXdraft-AI.git
-cd Legal-Draft-System
-
-# 1) create .env from the example and fill in real values (never commit .env)
+cd LeXdraft-AI
 cp .env.example .env
-#    edit .env: SECRET_KEY (≥32 chars), POSTGRES_PASSWORD, REDIS_PASSWORD, GROQ_API_KEY (optional)
+```
 
-# 2) build + run (Postgres + Redis + backend + frontend)
+Edit `.env`: set `SECRET_KEY` (at least 32 characters), `POSTGRES_PASSWORD` and `REDIS_PASSWORD`. `GROQ_API_KEY` is
+optional. Then:
+
+```bash
 docker compose up --build -d
-
-# 3) verify
 curl http://localhost:8000/api/v1/health
 ```
 
-- Frontend: http://localhost:5173
-- API docs: http://localhost:8000/docs (disabled when `DOCS_ENABLED=false`)
-- Health: http://localhost:8000/api/v1/health (readiness) · `/health/live` (liveness)
+| | Address |
+|---|---|
+| App | http://localhost:5173 |
+| API documentation | http://localhost:8000/docs (off with `DOCS_ENABLED=false`) |
+| Health | http://localhost:8000/api/v1/health |
 
-`docker-compose.yml` publishes Postgres on `127.0.0.1:5432` only (local pgAdmin access),
-Redis on `127.0.0.1:6379`, backend on `8000`, frontend on `5173`. Memory caps:
-backend `1g`, postgres `512m`, redis `128m`, frontend `64m`.
+This starts PostgreSQL, Redis, the backend, a worker that writes the drafts, and the frontend. The backend and the worker
+may use up to 5 GB each, because the local model needs about 3.3 GB in each process that uses it. Without a local model,
+set `APP_MEM_LIMIT=1g` in `.env`.
 
-For the ML/RAG image use `Dockerfile.ml` (uncomment the `backend-ml` service in `docker-compose.yml`).
+## Run it without Docker
 
-### Local Development (no Docker)
+You need Python 3.11 or newer, Node.js 20.19 or newer and PostgreSQL 15 or newer.
+[docs/LOCAL-POSTGRES-PGADMIN.md](docs/LOCAL-POSTGRES-PGADMIN.md) shows how to create the database on Windows. Redis is
+optional.
 
-You need a local PostgreSQL — see `docs/LOCAL-POSTGRES-PGADMIN.md` for the full
-step-by-step (create `legal_draft_db` + `legaluser` in pgAdmin, edit `.env`, start the stack).
-
-#### Backend
+Backend, in Windows PowerShell:
 
 ```powershell
-# Windows PowerShell
 cd backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
-
-# run (hot reload)
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-
-# production style (1 worker - background drafts are in-process tasks)
-gunicorn main:app -k uvicorn.workers.UvicornWorker --workers 1 --bind 0.0.0.0:8000
+uvicorn main:app --port 8000 --reload
 ```
 
-On startup the app runs Alembic migrations (advisory-locked), connects to
-PostgreSQL, and loads spaCy in the background. Redis is optional: if unreachable,
-the app falls back to a small in-process cache and logs a warning.
+The tables are created at the first start.
 
-> `requirements.txt` is the lightweight set. For semantic retrieval (ChromaDB):
-> `pip install -r requirements.txt -r requirements-ml.txt`. For local GGUF:
-> `pip install -r requirements.txt -r requirements-local-llm.txt` and set
-> `ENABLE_LOCAL_LLM=true`.
+Frontend, in a second window:
 
-#### Frontend
-
-```bash
+```powershell
 cd frontend
 npm install
-npm run dev    # http://localhost:5173, proxies /api → localhost:8000
+npm run dev
 ```
 
-#### Tests
+Open http://localhost:5173.
+
+### Offline model
 
 ```powershell
 cd backend
-pip install -r requirements.txt -r requirements-dev.txt
-pytest -q      # 18 tests, aiosqlite (no real Postgres/Redis needed)
-ruff check .   # see backend/.ruff.toml
-mypy --ignore-missing-imports .   # see backend/.mypy.ini
+pip install -r requirements-local-llm.txt
+python ..\scripts\download_models.py --with-llm
 ```
 
-### Environment
+This downloads Gemma 4 E2B (3.1 GB) to `backend/.cache/models/`. Without a model file the app uses the template.
 
-Config is Pydantic Settings (`backend/app/core/config.py`). Precedence:
+| `GGUF_MODEL_PATH` | Size | Memory | Writes offline |
+|---|---|---|---|
+| `.cache/models/gemma-4-E2B-it-Q4_K_M.gguf` (default) | 3.1 GB | about 3.3 GB | drafts and answers in English, Hindi and Hinglish |
+| `.cache/models/legal-qwen3-1.7b.Q4_K_M.gguf` | 1.3 GB | about 3 GB (2.5 GB with `GGUF_CONTEXT_WINDOW=4096`) | English only, the template does the rest; twice as fast |
 
-1. Real environment variables (Docker, ECS, Kubernetes, CI…) ← highest
-2. `<repo root>/.env` ← **edit this for a normal local run**
-3. `backend/.env` ← optional override
-4. Built-in defaults
+The second one is the model we fine-tuned ourselves. Its file is not in this repository:
+[backend/training/local_model](backend/training/local_model/README.md) says how to make it and how the two compare.
 
-Key variables (full list in `.env.example`):
+### First admin
+
+Register in the app, then give that account the admin role in the database (pgAdmin's Query Tool or `psql`):
+
+```sql
+UPDATE users SET role = 'admin' WHERE username = 'your_username';
+```
+
+After that, an admin can make others admin in the app. Admin → AI settings chooses who writes and has a Test button for
+every engine.
+
+## Settings
+
+Settings come from real environment variables first, then from `.env` in the project folder. `.env.example` has the
+common ones, `backend/app/core/config.py` has all of them with their defaults.
 
 | Variable | Purpose |
 |---|---|
-| `SECRET_KEY` | JWT signing key (≥32 chars when `DEBUG=false`) |
-| `DEBUG` | `true` for local dev only |
-| `POSTGRES_*` | host/port/db/user/password + `POSTGRES_SSLMODE` (use `require` for AWS RDS) |
-| `REDIS_*` | host/port/password + `REDIS_ENABLED` / `REDIS_SSL` / `REDIS_REQUIRED` |
-| `ALLOWED_ORIGINS` / `ALLOWED_HOSTS` | CORS + Host-header whitelist (JSON array or comma-separated) |
-| `GROQ_API_KEY` / `GROQ_MODEL` | cloud LLM provider |
-| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | any OpenAI-compatible endpoint |
-| `MODEL_PROVIDER` | `auto` · `hf` · `groq` · `openai` · `local` · `template` |
-| `ENABLE_RAG` / `RAG_EAGER_LOAD` / `RAG_EMBEDDING_BACKEND` | RAG controls (lazy by default) |
-| `ENABLE_LOCAL_LLM` | local GGUF fallback (off by default) |
-| `PUBLIC_QA_ENABLED` | anonymous Q&A (off by default — it spends LLM credits) |
+| `SECRET_KEY` | signs the logins; at least 32 characters unless `DEBUG=true` |
+| `DEBUG` | `true` only on your own computer |
+| `POSTGRES_*` | database host, port, name, user and password; `POSTGRES_SSLMODE=require` for AWS RDS |
+| `REDIS_*` | host, port, password, `REDIS_ENABLED`, `REDIS_SSL`, `REDIS_REQUIRED` |
+| `ALLOWED_ORIGINS`, `ALLOWED_HOSTS` | addresses that may use the API |
+| `MODEL_PROVIDER` | who writes: `auto` (the whole chain), `groq`, `hf`, `openai`, `local` or `template` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Groq |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | any OpenAI-compatible API |
+| `ENABLE_LOCAL_LLM`, `GGUF_MODEL_PATH`, `GGUF_GPU_LAYERS` | the local model |
+| `RATE_LIMIT_DRAFTS`, `RATE_LIMIT_QA` | drafts (25 in 15 minutes) and questions (30 a minute) allowed per user |
+| `ENABLE_RAG` | search the law notes by meaning; needs `requirements-ml.txt` |
 
-## Documentation
+## Tests
 
-- **[Local PostgreSQL + pgAdmin 4](docs/LOCAL-POSTGRES-PGADMIN.md)** — downloads, creating `legal_draft_db`/`legaluser`, `.env` mapping, troubleshooting, memory tips.
-- **[AWS deploy guide](docs/AWS-DEPLOY.md)** — RDS Postgres (TLS), ElastiCache Redis, ECS Fargate + ALB, S3/CloudFront, Secrets Manager, data migration, cost estimates.
+```powershell
+cd backend
+pip install -r requirements-dev.txt
+pytest -q
+ruff check .
+mypy --ignore-missing-imports .
+```
+
+The tests need no database server, Redis or internet. `python ../scripts/run_eval.py` drafts the 56 example cases in
+`backend/tests/eval/cases.yaml` and checks every draft.
+
+## Folders
+
+```
+backend/
+  app/api/routes/        health, auth, cases, advice, ai, rag, admin
+  app/services/          what the routes do: cases, advice, login, usage
+  app/nlp/               reading the facts, writing the draft, checking the text
+  app/workers/           the worker that writes drafts from the Redis queue
+  app/assets/fonts/      Hindi font for the PDFs
+  alembic/               database migrations
+  tests/                 tests and the 56 example cases
+  training/local_model/  fine-tuning of the offline model
+frontend/src/            pages, components, hooks, styles, API client
+docs/                    proof, local database, AWS
+scripts/                 demo data, model download, evaluation
+```
+
+## More documentation
+
+- [Proof that it works](docs/PROOF.md)
+- [How the project is built](PROJECT-STACK.md)
+- [Local PostgreSQL and pgAdmin](docs/LOCAL-POSTGRES-PGADMIN.md)
+- [Deploying to AWS](docs/AWS-DEPLOY.md)
+- [Training the offline model](backend/training/local_model/README.md)
 
 ## License
 
-MIT License — see [LICENSE.md](./LICENSE.md).
-Source: [adhiraj808/LeXdraft-AI](https://github.com/adhiraj808/LeXdraft-AI)
+[MIT](LICENSE.md). The fonts, AI models and libraries have their own licenses, listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

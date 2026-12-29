@@ -1,0 +1,26 @@
+Backend tests, run in two halves at the same time, on 29 December 2026.
+
+============================= test session starts =============================
+collected 279 items
+
+tests/test_nlp.py ..............................................         [ 16%]
+tests/test_drafting.py ................................................. [ 34%]
+..............                                                           [ 39%]
+tests/test_languages.py ................................................ [ 56%]
+...............................................                          [ 73%]
+tests/test_parties.py .................................................. [ 91%]
+.........................                                                [100%]
+
+====================== 279 passed, 19 warnings in 29.90s ======================
+
+============================= test session starts =============================
+collected 51 items
+
+tests/test_api.py .....                                                  [  9%]
+tests/test_services.py ....                                              [ 17%]
+tests/test_engine.py .............                                       [ 43%]
+tests/test_advice_and_admin.py ......................                    [ 86%]
+tests/test_fuzz.py ......                                                [ 98%]
+tests/test_redis_client.py .                                             [100%]
+
+====================== 51 passed, 118 warnings in 22.48s ======================

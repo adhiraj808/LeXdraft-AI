@@ -15,7 +15,7 @@ Postgres, and pgAdmin can point at that one instead — see Step 7).
 | **PostgreSQL 15+ + pgAdmin 4 (one file)** | https://www.postgresql.org/download/windows/ → "Download the installer" (EDB) | The big installer contains both the server and pgAdmin. **This is the one you want.** |
 | pgAdmin 4 (standalone, only if the server already runs) | https://www.pgadmin.org/download/ | One file per update; no server included. |
 | Python 3.11+ | https://www.python.org/downloads/ | Tick **"Add python.exe to PATH"** during install. |
-| Node.js 20+ | https://nodejs.org/ | Only needed for the frontend. |
+| Node.js 20.19+ | https://nodejs.org/ | Only needed for the frontend. |
 | Docker Desktop (optional) | https://www.docker.com/products/docker-desktop/ | Only for the Docker route. |
 | Redis — **optional** | https://memurai.com (Windows) or run Redis in Docker | The app works without Redis (in-process cache). See `REDIS_ENABLED` in `../.env.example`. |
 
@@ -162,10 +162,11 @@ pip install -r requirements.txt
 python -m spacy download en_core_web_sm
 ```
 
-`requirements.txt` is the **lightweight** set (spaCy + template/cloud-LLM
-drafting). For semantic precedent retrieval (ChromaDB) add
-`requirements-ml.txt`; for the local GGUF model add
-`requirements-local-llm.txt`; for training add `requirements-training.txt`.
+`requirements.txt` is the **lightweight** set: drafts by a cloud AI or the
+template. To write without internet, add the offline model as the
+[README](../README.md#offline-model) shows. `requirements-ml.txt` (ChromaDB)
+adds the search in the law notes, `requirements-training.txt` is only for
+training models.
 
 Start it:
 
@@ -185,8 +186,9 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
    fatal instead, or `REDIS_ENABLED=false` to never connect).
 3. The NLP pipeline (spaCy) loads in a background task; the API answers
    `GET /api/v1/health` immediately and the pipeline finishes in the background.
-4. Any case left in `pending`/`processing` by a previous process is marked
-   `failed` (it was orphaned by the restart).
+4. A case that has been `pending`/`processing` for more than 25 minutes
+   (`STALE_CASE_MINUTES`) is marked `failed`: the process that was writing it is
+   gone. Open it and generate it again.
 
 Then open **http://localhost:8000/docs** and **http://localhost:8000/api/v1/health**.
 
@@ -203,8 +205,15 @@ python ..\scripts\seed_data.py
 ## 7. See the data in pgAdmin
 
 pgAdmin → *Servers* → expand `legal_draft_db` → *Schemas → public → Tables* →
-`users`, `cases`, `drafts`. Right-click a table → **View/Insert Data** → **Sort/Filter**
-(or the Query Tool).
+`users`, `cases`, `drafts`, `chat_history` (legal advice), `ai_usage`,
+`app_settings`, `token_blacklist`. Right-click a table → **View/Edit Data** →
+**All Rows** (or use the Query Tool).
+
+To make your account an admin, register in the app and run this in the Query Tool:
+
+```sql
+UPDATE users SET role = 'admin' WHERE username = 'your_username';
+```
 
 ### Docker Postgres instead?
 
@@ -235,8 +244,8 @@ Compose, so the backend `.env` values do not need to change.
 | `SECRET_KEY ... shorter than 32 characters` | Generate one (Step 5) or set `DEBUG=true` for local development only. |
 | `Redis unreachable ... Continuing with an in-process cache` | **Not an error.** It is the intended fallback; set `REDIS_ENABLED=false` to silence it, or start Redis / run `docker compose up redis`. |
 | Alembic complains about `sqlalchemy.url` | It is empty on purpose now — the URL is built from the `POSTGRES_*` settings in `alembic/env.py`. Never put credentials in `alembic.ini`. |
-| Backend runs but drafts say "AI service not ready" | Give the NLP pipeline ~30–60 s to finish loading; check `/api/v1/health` → `nlp_pipeline`. |
-| `gunicorn: not found` | Use the Docker image (it installs gunicorn) or run `uvicorn` directly. `gunicorn` is in `requirements-base.txt`. |
+| Backend runs but drafts say "AI service not ready" | spaCy is still loading, which normally takes a few seconds; check `/api/v1/health` → `nlp_pipeline`. If it stays `not_loaded`, run `python -m spacy download en_core_web_sm` and read the server log. |
+| `gunicorn` does not start on Windows | It only runs on Linux and macOS. Use `uvicorn` as in Step 6, or Docker. |
 
 ---
 
@@ -255,8 +264,11 @@ Compose, so the backend `.env` values do not need to change.
   ~10 MB on the server. Raise `POSTGRES_POOL_SIZE` / `POSTGRES_MAX_OVERFLOW`
   only if you need more concurrency.
 - `MAX_CONCURRENT_DRAFTS=2` (default) limits how many drafts run at once.
-- In Docker, `docker-compose.yml` caps memory (`backend: 1g`, `postgres: 512m`,
-  `redis: 128m`) and runs Postgres with small `shared_buffers` / `work_mem`.
+- The offline model needs about 3.3 GB while the app runs. `ENABLE_LOCAL_LLM=false`
+  turns it off.
+- In Docker, `docker-compose.yml` caps memory (`backend` and `worker`: 5g each,
+  `postgres`: 512m, `redis`: 128m) and runs Postgres with small `shared_buffers` /
+  `work_mem`. Without the offline model, `APP_MEM_LIMIT=1g` in `.env` is enough.
 - `PYTHONDONTWRITEBYTECODE=1` is set in the Docker images.
 
 See also [`AWS-DEPLOY.md`](./AWS-DEPLOY.md) for moving this to AWS (RDS, ElastiCache,
